@@ -117,6 +117,7 @@ type RegisteredToolHandle = { enable: () => void; disable: () => void };
 interface TrackedInstance {
   mcp: McpServer;
   handlesByGroup: Map<string, RegisteredToolHandle[]>;
+  groupByToolName: Map<string, string>;
 }
 
 const liveInstances = new Set<TrackedInstance>();
@@ -129,15 +130,19 @@ const liveInstances = new Set<TrackedInstance>();
 export function captureToolRegistrations(mcp: McpServer): {
   setGroup: (groupId: string) => void;
   handlesByGroup: Map<string, RegisteredToolHandle[]>;
+  groupByToolName: Map<string, string>;
 } {
   const handlesByGroup = new Map<string, RegisteredToolHandle[]>();
+  const groupByToolName = new Map<string, string>();
   let currentGroup = "core";
   const originalTool = (mcp as any).tool.bind(mcp);
   (mcp as any).tool = (...args: any[]) => {
+    const toolName = typeof args[0] === "string" ? args[0] : "";
     const registered = originalTool(...args);
     const list = handlesByGroup.get(currentGroup) ?? [];
     list.push(registered as RegisteredToolHandle);
     handlesByGroup.set(currentGroup, list);
+    if (toolName) groupByToolName.set(toolName, currentGroup);
     return registered;
   };
   return {
@@ -145,6 +150,7 @@ export function captureToolRegistrations(mcp: McpServer): {
       currentGroup = groupId;
     },
     handlesByGroup,
+    groupByToolName,
   };
 }
 
@@ -167,9 +173,10 @@ export function applyGroupState(handlesByGroup: Map<string, RegisteredToolHandle
 /** Đăng ký một phiên MCP vào danh sách theo dõi; tự gỡ khi phiên đóng. */
 export function trackMcpInstance(
   mcp: McpServer,
-  handlesByGroup: Map<string, RegisteredToolHandle[]>
+  handlesByGroup: Map<string, RegisteredToolHandle[]>,
+  groupByToolName: Map<string, string> = new Map()
 ): void {
-  const tracked: TrackedInstance = { mcp, handlesByGroup };
+  const tracked: TrackedInstance = { mcp, handlesByGroup, groupByToolName };
   liveInstances.add(tracked);
   const server: any = (mcp as any).server;
   if (server) {
@@ -185,6 +192,17 @@ export function trackMcpInstance(
 
 export function getLiveSessionCount(): number {
   return liveInstances.size;
+}
+
+/** Lấy một phiên MCP đang sống kèm map tên tool → nhóm (cho search/schema). */
+export function getLiveToolCatalogSource(): {
+  mcp: McpServer;
+  groupByToolName: Map<string, string>;
+} | null {
+  for (const inst of liveInstances) {
+    return { mcp: inst.mcp, groupByToolName: inst.groupByToolName };
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

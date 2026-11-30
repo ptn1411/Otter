@@ -26,6 +26,7 @@ export { registerMuseTools } from "./muse-tools";
 export { registerFbMediaPostTools } from "./fb-media-post-tools";
 export { registerMetaTools, callMetaRpc } from "./meta-tools";
 export { registerToolGroupsTools } from "./tool-groups-tools";
+export { registerMcpDiscoveryTools } from "./mcp-discovery-tools";
 export { registerGpmTools } from "./gpm-tools";
 export { registerSocialBotTools } from "./social-bot-tools";
 export { registerA2aTools } from "./a2a-tools";

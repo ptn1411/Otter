@@ -409,12 +409,13 @@ export default function Home() {
             <Grid columns={{ minWidth: 320, max: 2 }} gap={8} align="center">
               <VStack gap={5}>
                 <Heading level={1} type="display-2">
-                  ChatGPT điều khiển máy tính của bạn.
+                  Mọi trợ lý AI điều khiển máy tính của bạn.
                 </Heading>
                 <p className="otter-lead">
-                  Otter chạy cục bộ ở cổng <span className="otter-mono">1993</span> và nối ChatGPT
-                  trực tiếp với Chrome (CDP), điện thoại Android (PhoneCloud), terminal, mã nguồn và desktop qua giao thức MCP. Bạn
-                  ra lệnh bằng tiếng Việt, Otter thực thi ngay trên máy bạn.
+                  Otter chạy cục bộ ở cổng <span className="otter-mono">1993</span> và nối ChatGPT,
+                  Claude, Cursor, Gemini, Codex và mọi client MCP với Chrome (CDP), điện thoại Android
+                  (PhoneCloud), terminal, mã nguồn và desktop. Bạn ra lệnh bằng tiếng Việt, Otter thực thi
+                  ngay trên máy bạn.
                 </p>
                 <HStack gap={3} wrap="wrap">
                   <Button
@@ -482,7 +483,7 @@ export default function Home() {
                     <Section variant="muted" padding={3}>
                       <VStack gap={1}>
                         <Text type="supporting" weight="semibold">
-                          Lệnh tiếng Việt trong ChatGPT
+                          Lệnh tiếng Việt từ AI (MCP)
                         </Text>
                         <Text>{scenario.prompt}</Text>
                       </VStack>
@@ -611,10 +612,10 @@ export default function Home() {
               </VStack>
               <VStack gap={2}>
                 <Divider />
-                <Text weight="semibold"><span className="otter-mono">02</span> · Kết nối ChatGPT qua MCP</Text>
+                <Text weight="semibold"><span className="otter-mono">02</span> · Kết nối AI qua MCP</Text>
                 <Text type="supporting">
-                  Thêm địa chỉ MCP của Otter vào ChatGPT, xác nhận bằng Auth Token cục bộ. Thu hồi
-                  quyền từng AI bất cứ lúc nào.
+                  Thêm địa chỉ MCP của Otter vào ChatGPT, Claude, Cursor, Gemini hoặc Codex; xác nhận
+                  bằng Auth Token cục bộ. Thu hồi quyền từng AI bất cứ lúc nào.
                 </Text>
               </VStack>
               <VStack gap={2}>

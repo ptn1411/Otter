@@ -13,6 +13,11 @@ export function registerExternalAndPromptTools(mcp: McpServer, onActivity?: (eve
 
 Dưới đây là cẩm nang phối hợp công cụ theo từng nhóm nhiệm vụ:
 
+0. TÌM CÔNG CỤ (PROGRESSIVE DISCOVERY — TIẾT KIỆM TOKEN):
+   - Không nhớ hết tên tool: gọi 'mcp_search_tools' với query mô tả nhu cầu (limit mặc định 5).
+   - Sau khi chọn tool: gọi 'mcp_get_tool_schema' để tải schema, rồi mới gọi tool đó.
+   - Có thể lọc group (core/browser/code/fb/...) hoặc server (otter_core / MCP ngoài).
+
 1. ĐIỀU KHIỂN MÁY TÍNH & GIAO DIỆN (DESKTOP & CUA):
    - Để biết ứng dụng nào đang mở: gọi 'desktop_list_windows'.
    - Để nhìn màn hình: gọi 'desktop_take_screenshot'.

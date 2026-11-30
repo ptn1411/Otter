@@ -1,7 +1,7 @@
 {
   "name": "otter",
   "version": "2.4.1",
-  "description": "ChatGPT that uses your computer. Otter runs locally, reads the open page, drives the browser and desktop, and checks your servers. One command to install.",
+  "description": "Any AI that uses your computer. Otter runs locally over MCP, connects ChatGPT, Claude, Cursor, Gemini and Codex to Chrome, desktop, phone and servers. One command to install.",
   "license": "MIT",
   "author": "PHAM THANH NAM (@ptn1411)",
   "module": "src/daemon/index.ts",

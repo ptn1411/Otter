@@ -63,6 +63,7 @@ import {
   applyToolGroupPreset,
   TOOL_GROUP_IDS,
 } from "../tool-groups";
+import { searchTools, getToolSchema } from "../tool-catalog";
 
 export async function handleMcpRoutes(req: Request, url: URL, handleMcpActivity: (event: any) => void): Promise<Response | null> {
   // 1. External MCP Tools Proxy (Custom GPT Actions & REST API)
@@ -317,6 +318,45 @@ export async function handleMcpRoutes(req: Request, url: URL, handleMcpActivity:
         return jsonResponse(getToolGroupsState());
       }
 
+      if (toolName === "mcp_search_tools") {
+        const query = body.query || body.q;
+        if (!query || typeof query !== "string") {
+          return errorResponse("Thiếu tham số 'query'", 400);
+        }
+        const result = await searchTools(query, {
+          limit: body.limit,
+          group: body.group,
+          server: body.server,
+        });
+        return jsonResponse({
+          ...result,
+          hint: "Chọn tool phù hợp rồi gọi mcp_get_tool_schema(toolName) trước khi thực thi.",
+        });
+      }
+
+      if (toolName === "mcp_get_tool_schema") {
+        const tool = body.toolName || body.name || body.tool;
+        if (!tool || typeof tool !== "string") {
+          return errorResponse("Thiếu tham số 'toolName'", 400);
+        }
+        const entry = await getToolSchema(tool);
+        if (!entry) {
+          return errorResponse(`Không tìm thấy tool '${tool}'. Hãy gọi mcp_search_tools trước.`, 404);
+        }
+        return jsonResponse({
+          ok: true,
+          name: entry.name,
+          description: entry.description,
+          group: entry.group,
+          server: entry.server,
+          enabled: entry.enabled,
+          inputSchema: entry.inputSchema,
+          hint: entry.enabled
+            ? "Gọi trực tiếp tool này với arguments đúng schema."
+            : "Tool đang tắt theo tool-groups — gọi tool_groups_set để bật nhóm trước.",
+        });
+      }
+
       if (toolName === "tool_groups_set") {
         try {
           if (typeof body.preset === "string") {
@@ -460,6 +500,18 @@ export async function handleMcpRoutes(req: Request, url: URL, handleMcpActivity:
           qualifiedName: "otter_core_tool_groups_set",
           title: "Bật/tắt nhóm MCP tools theo nhu cầu",
           description: "AI tự bật/tắt nhóm MCP tools bằng preset (all/minimal/code/fb) hoặc từng nhóm; thay đổi áp dụng ngay cho mọi phiên MCP đang kết nối."
+        },
+        {
+          name: "mcp_search_tools",
+          qualifiedName: "otter_core_mcp_search_tools",
+          title: "Tìm MCP tools theo từ khóa",
+          description: "Progressive Discovery: tìm tools (otter_core + MCP ngoài) theo ngôn ngữ tự nhiên, trả name/mô tả ngắn/score — không trả full schema. Sau đó gọi mcp_get_tool_schema."
+        },
+        {
+          name: "mcp_get_tool_schema",
+          qualifiedName: "otter_core_mcp_get_tool_schema",
+          title: "Tải schema một MCP tool",
+          description: "Tải full inputSchema JSON Schema của một tool theo tên (dùng sau mcp_search_tools)."
         },
         {
           name: "browser_close",

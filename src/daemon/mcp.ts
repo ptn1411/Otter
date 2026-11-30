@@ -39,27 +39,33 @@ import {
   registerAntigravityCdpTools,
   registerMetaTools,
   registerPhoneTools,
-  registerToolGroupsTools
+  registerToolGroupsTools,
+  registerMcpDiscoveryTools,
 } from "./tools";
 
 /**
  * Khởi tạo máy chủ MCP Server với đầy đủ các bộ công cụ đã được module hóa.
  * @param onActivity Callback bắn sự kiện thời gian thực lên Dashboard và Live Terminal Panel
  */
-export function createMcpServer(onActivity?: (event: any) => void): McpServer {
+export function createMcpServer(
+  onActivity?: (event: any) => void,
+  opts?: { track?: boolean }
+): McpServer {
   const mcp = new McpServer({
     name: "Otter",
     version: OTTER_VERSION
   });
 
-  // Tool hệ thống bật/tắt nhóm MCP (tool_groups_list/set): đăng ký TRƯỚC
+  // Tool hệ thống (tool_groups_* + progressive discovery): đăng ký TRƯỚC
   // capture để luôn khả dụng, AI không tự khóa mình ra ngoài được.
   registerToolGroupsTools(mcp, onActivity);
+  registerMcpDiscoveryTools(mcp, onActivity);
 
   // Bọc mcp.tool để ghi lại RegisteredTool theo nhóm (bật/tắt từ Dashboard,
   // xem tool-groups.ts). setGroup() phải gọi trước mỗi registerXTools.
   const capture = captureToolRegistrations(mcp);
   const setGroup = capture.setGroup;
+  (mcp as any).__otterGroupByToolName = capture.groupByToolName;
 
   // 1. Công cụ Terminal, File I/O và Media (TTS, Remotion, DSP Audio)
   setGroup("core");
@@ -200,7 +206,9 @@ export function createMcpServer(onActivity?: (event: any) => void): McpServer {
   // Áp trạng thái bật/tắt nhóm (Dashboard) và theo dõi phiên để áp trực tiếp
   // khi người dùng đổi trạng thái (xem tool-groups.ts).
   applyGroupState(capture.handlesByGroup);
-  trackMcpInstance(mcp, capture.handlesByGroup);
+  if (opts?.track !== false) {
+    trackMcpInstance(mcp, capture.handlesByGroup, capture.groupByToolName);
+  }
 
   return mcp;
 }

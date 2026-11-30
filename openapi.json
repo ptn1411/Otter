@@ -1520,6 +1520,82 @@
         }
       }
     },
+    "/api/activity/v1/tools/search": {
+      "post": {
+        "operationId": "mcp_search_tools",
+        "summary": "Tìm MCP tools theo từ khóa (Progressive Discovery)",
+        "description": "Tìm tools trong otter_core và MCP ngoài theo ngôn ngữ tự nhiên. Chỉ trả name, mô tả ngắn, group/server và score — không trả full schema. Sau khi chọn, gọi /api/activity/v1/tools/schema rồi /api/activity/v1/tools/call.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Từ khóa hoặc mô tả nhu cầu, ví dụ: github readme, đăng bài facebook, ssh vps"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 5,
+                    "description": "Số kết quả tối đa (mặc định 5)"
+                  },
+                  "group": {
+                    "type": "string",
+                    "description": "Lọc theo nhóm tool-groups (core, browser, code, fb, meta, vps, db, agents, external...)"
+                  },
+                  "server": {
+                    "type": "string",
+                    "description": "Lọc theo server: otter_core hoặc tên MCP ngoài"
+                  }
+                },
+                "required": ["query"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Danh sách tools khớp kèm score"
+          }
+        }
+      }
+    },
+    "/api/activity/v1/tools/schema": {
+      "post": {
+        "operationId": "mcp_get_tool_schema",
+        "summary": "Tải full inputSchema của một MCP tool",
+        "description": "Progressive Discovery: tải JSON Schema đầy đủ của một tool theo tên chính xác (lấy từ mcp_search_tools).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": "string",
+                    "description": "Tên tool chính xác"
+                  }
+                },
+                "required": ["toolName"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Schema và metadata của tool"
+          },
+          "404": {
+            "description": "Không tìm thấy tool"
+          }
+        }
+      }
+    },
     "/api/activity/v1/muse/ask": {
       "post": {
         "summary": "Giao nhiệm vụ cho AI đối tác Muse xử lý (viết code, giải thuật, tạo video, vẽ ảnh...)",

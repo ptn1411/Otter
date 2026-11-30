@@ -885,6 +885,66 @@ export async function handleActivityRoutes(
     }
   }
 
+  // 8b. Progressive Tool Discovery — search + schema on demand
+  if (url.pathname === "/api/activity/v1/tools/search" && req.method === "POST") {
+    try {
+      const body: any = await req.json();
+      const query = body.query || body.q;
+      if (!query || typeof query !== "string") {
+        return errorResponse("Thiếu tham số 'query'", 400);
+      }
+      const { searchTools } = await import("../tool-catalog");
+      const result = await searchTools(query, {
+        limit: body.limit,
+        group: body.group,
+        server: body.server,
+      });
+      handleMcpActivity({
+        type: "mcp_search_tools",
+        query,
+        hits: result.results.length,
+        totalIndexed: result.totalIndexed,
+      });
+      return jsonResponse({
+        ...result,
+        hint: "Chọn tool phù hợp rồi gọi GET/POST /api/activity/v1/tools/schema trước khi thực thi.",
+      });
+    } catch (err: any) {
+      return errorResponse(err.message, 500);
+    }
+  }
+
+  if (url.pathname === "/api/activity/v1/tools/schema" && (req.method === "GET" || req.method === "POST")) {
+    try {
+      let toolName = url.searchParams.get("toolName") || url.searchParams.get("name") || "";
+      if (req.method === "POST") {
+        const body: any = await req.json().catch(() => ({}));
+        toolName = body.toolName || body.name || body.tool || toolName;
+      }
+      if (!toolName) return errorResponse("Thiếu tham số 'toolName'", 400);
+      const { getToolSchema } = await import("../tool-catalog");
+      const entry = await getToolSchema(toolName);
+      handleMcpActivity({ type: "mcp_get_tool_schema", toolName, found: Boolean(entry) });
+      if (!entry) {
+        return errorResponse(`Không tìm thấy tool '${toolName}'. Hãy gọi /api/activity/v1/tools/search trước.`, 404);
+      }
+      return jsonResponse({
+        ok: true,
+        name: entry.name,
+        description: entry.description,
+        group: entry.group,
+        server: entry.server,
+        enabled: entry.enabled,
+        inputSchema: entry.inputSchema,
+        hint: entry.enabled
+          ? "Gọi /api/activity/v1/tools/call với toolName + arguments đúng schema."
+          : "Tool đang tắt theo tool-groups — gọi /api/activity/v1/tool-groups/set để bật nhóm trước.",
+      });
+    } catch (err: any) {
+      return errorResponse(err.message, 500);
+    }
+  }
+
   // 8c. Nhóm MCP tools — xem trạng thái + bật/tắt (cho AI tự cấu hình)
   if (url.pathname === "/api/activity/v1/tool-groups" && req.method === "GET") {
     return jsonResponse(getToolGroupsState());
