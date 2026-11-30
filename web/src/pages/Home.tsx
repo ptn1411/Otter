@@ -273,11 +273,11 @@ const INSTALL_COMMANDS: Record<string, { label: string; code: string; language: 
 const COMPARE_ROWS = [
   {
     task: "Duyệt web và trích xuất dữ liệu",
-    desc: "Thủ công: mở từng tab rồi chép dán. Với Otter: nói một câu, ChatGPT mở Chrome qua CDP, đọc DOM và lưu kết quả.",
+    desc: "Thủ công: mở từng tab rồi chép dán. Với Otter: nói một câu, AI mở Chrome qua CDP, đọc DOM và lưu kết quả.",
   },
   {
     task: "Sửa mã nguồn và chạy kiểm thử",
-    desc: "Thủ công: chép qua lại giữa ChatGPT và editor. Với Otter: AI đọc kho mã, sửa đúng chỗ và chạy bộ test ngay trên máy.",
+    desc: "Thủ công: chép qua lại giữa khung chat AI và editor. Với Otter: AI đọc kho mã, sửa đúng chỗ và chạy bộ test ngay trên máy.",
   },
   {
     task: "Vận hành Facebook, IG, Threads, Ads",
@@ -292,7 +292,7 @@ const COMPARE_ROWS = [
 const FAQS: Array<{ q: string; a: string }> = [
   {
     q: "Otter có miễn phí thật không?",
-    a: "Có. Otter phát hành theo giấy phép mã nguồn mở MIT, chạy cục bộ trên máy bạn ở cổng 1993 và không yêu cầu mua khóa bản quyền. Bạn chỉ cần tài khoản ChatGPT hoặc AI hỗ trợ MCP của chính mình.",
+    a: "Có. Otter phát hành theo giấy phép mã nguồn mở MIT, chạy cục bộ trên máy bạn ở cổng 1993 và không yêu cầu mua khóa bản quyền. Bạn chỉ cần bất kỳ AI nào hỗ trợ MCP (ChatGPT, Claude, Cursor, Gemini, Codex...).",
   },
   {
     q: "Dữ liệu trên máy tôi có bị gửi ra máy chủ trung gian không?",
@@ -300,7 +300,7 @@ const FAQS: Array<{ q: string; a: string }> = [
   },
   {
     q: "Tôi có bắt buộc phải cài tiện ích Chrome không?",
-    a: "Không bắt buộc. Otter mặc định điều khiển trình duyệt qua Chrome DevTools Protocol (CDP) và tự nạp sẵn lõi Page-Agent vào mọi tab. Tiện ích Chrome chỉ là tùy chọn phụ nếu bạn muốn thanh HUD nổi ngay trên trang ChatGPT.",
+    a: "Không bắt buộc. Otter mặc định điều khiển trình duyệt qua Chrome DevTools Protocol (CDP) và tự nạp sẵn lõi Page-Agent vào mọi tab. Tiện ích Chrome chỉ là tùy chọn phụ nếu bạn muốn thanh HUD nổi trên trang web.",
   },
   {
     q: "Làm sao cho Otter điều khiển Chrome mặc định đang đăng nhập sẵn Facebook/ChatGPT?",
@@ -308,7 +308,7 @@ const FAQS: Array<{ q: string; a: string }> = [
   },
   {
     q: "Otter kết nối được với những AI nào?",
-    a: "Mọi ứng dụng hỗ trợ chuẩn Model Context Protocol (MCP) đều kết nối được: ChatGPT, Claude, Gemini, Cursor, VS Code và các tác nhân tự động khác.",
+    a: "Mọi ứng dụng hỗ trợ chuẩn Model Context Protocol (MCP) đều kết nối được: ChatGPT, Claude, Gemini, Cursor, Codex, VS Code và các tác nhân tự động khác.",
   },
   {
     q: "Làm sao cập nhật khi có phiên bản mới?",
