@@ -280,6 +280,7 @@ export interface FleetNodeItem {
   status: string;
   apiBase: string;
   projects?: string[];
+  ownerUid?: string | null;
 }
 
 export interface FleetDispatchItem {

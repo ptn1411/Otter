@@ -12,6 +12,7 @@ export { handleOAuthRoutes } from "./oauth-routes";
 export { handleCustomCommandsRoutes } from "./custom-commands-routes";
 export { handlePlanDashboardRoutes } from "./plan-dashboard-routes";
 export { handleFleetRoutes } from "./fleet-routes";
+export { handleAccountRoutes } from "./account-routes";
 export { handleChromeRoutes } from "./chrome-routes";
 export { handlePageLoopRoutes } from "./page-loop-routes";
 export { handleScheduledTasksRoutes } from "./scheduled-tasks-routes";

@@ -35,6 +35,7 @@ import {
   handleCustomCommandsRoutes,
   handlePlanDashboardRoutes,
   handleFleetRoutes,
+  handleAccountRoutes,
   handleChromeRoutes,
   handlePageLoopRoutes,
   handleScheduledTasksRoutes,
@@ -629,6 +630,9 @@ const server = Bun.serve<WsClientData>({
 
     const planRes = await handlePlanDashboardRoutes(req, url, db);
     if (planRes) return planRes;
+
+    const accountRes = await handleAccountRoutes(req, url);
+    if (accountRes) return accountRes;
 
     const fleetRes = await handleFleetRoutes(req, url, db);
     if (fleetRes) return fleetRes;

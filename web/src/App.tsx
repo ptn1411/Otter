@@ -13,13 +13,15 @@ import Home from "./pages/Home";
 
 const Login = lazy(() => import("./pages/Login"));
 const Updates = lazy(() => import("./pages/Updates"));
+const Account = lazy(() => import("./pages/Account"));
 
-type Route = "home" | "login" | "updates";
+type Route = "home" | "login" | "updates" | "account";
 
 function routeFromHash(): Route {
   const h = window.location.hash;
   if (h.startsWith("#/login")) return "login";
   if (h.startsWith("#/updates")) return "updates";
+  if (h.startsWith("#/account")) return "account";
   return "home";
 }
 
@@ -62,6 +64,7 @@ export default function App({
           <>
             <TopNavItem label="Trang chủ" href="#/" isSelected={route === "home"} />
             <TopNavItem label="Cập nhật" href="#/updates" isSelected={route === "updates"} />
+            <TopNavItem label="Tài khoản" href="#/account" isSelected={route === "account"} />
             <TopNavItem label="GitHub" href="https://github.com/ptn1411/Otter" />
           </>
         }
@@ -80,7 +83,12 @@ export default function App({
                   name={user.displayName || user.email || "User"}
                   size="sm"
                 />
-                <Text type="supporting">{user.displayName || user.email}</Text>
+                <Button
+                  label={user.displayName || user.email || "Tài khoản"}
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => go("account")}
+                />
                 <Button label="Đăng xuất" variant="ghost" size="sm" onClick={() => logout()} />
               </HStack>
             ) : (
@@ -95,6 +103,7 @@ export default function App({
           {route === "home" && <Home />}
           {route === "login" && <Login />}
           {route === "updates" && <Updates />}
+          {route === "account" && <Account />}
         </Suspense>
       </main>
 
@@ -123,7 +132,8 @@ export default function App({
                 Cộng đồng Otter
               </a>
               <a href="#/updates">Cập nhật</a>
-              <a href="#/login">Tài khoản</a>
+              <a href="#/account">Tài khoản</a>
+              <a href="#/login">Đăng nhập</a>
             </HStack>
           </HStack>
         </div>

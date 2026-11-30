@@ -163,6 +163,13 @@ export function initDatabase(dbPath: string = getDefaultDatabasePath()): Databas
     CREATE INDEX IF NOT EXISTS idx_oauth_tokens_client ON oauth_tokens(client_id);
   `);
 
+  try {
+    db.run("ALTER TABLE oauth_tokens ADD COLUMN otter_uid TEXT");
+  } catch {}
+  try {
+    db.run("ALTER TABLE fleet_nodes ADD COLUMN owner_uid TEXT");
+  } catch {}
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS plans (
       id TEXT PRIMARY KEY,

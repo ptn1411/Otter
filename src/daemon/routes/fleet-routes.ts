@@ -130,6 +130,7 @@ export async function handleFleetRoutes(req: Request, url: URL, db?: DbLike): Pr
         apiBase: body.apiBase || existing?.apiBase || "",
         projects: body.projects || existing?.projects || [],
         capabilities: body.capabilities || existing?.capabilities || [],
+        ownerUid: body.ownerUid || body.owner_uid || existing?.ownerUid || null,
       });
       return jsonResponse({ node }, 200, {}, req);
     } catch (e: any) { return errorResponse(e.message, 400, req); }

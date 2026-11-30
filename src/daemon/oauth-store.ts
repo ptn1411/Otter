@@ -104,14 +104,18 @@ export function isRedirectUriAllowed(clientId: string, redirectUri: string): boo
   });
 }
 
-export function issueOAuthTokens(clientId: string, scope?: string): IssuedOAuthTokens {
+export function issueOAuthTokens(
+  clientId: string,
+  scope?: string,
+  otterUid?: string | null
+): IssuedOAuthTokens {
   const accessToken = "otter_at_" + crypto.randomBytes(32).toString("hex");
   const refreshToken = "otter_rt_" + crypto.randomBytes(32).toString("hex");
   const now = Date.now();
   const db = getDatabase();
   db.run(
-    `INSERT INTO oauth_tokens (id, client_id, access_token_hash, refresh_token_hash, scope, created_at, access_expires_at, refresh_expires_at, revoked)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+    `INSERT INTO oauth_tokens (id, client_id, access_token_hash, refresh_token_hash, scope, created_at, access_expires_at, refresh_expires_at, revoked, otter_uid)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
     [
       crypto.randomUUID(),
       clientId,
@@ -121,9 +125,25 @@ export function issueOAuthTokens(clientId: string, scope?: string): IssuedOAuthT
       now,
       now + ACCESS_TOKEN_TTL_MS,
       now + REFRESH_TOKEN_TTL_MS,
+      otterUid || null,
     ]
   );
   return { accessToken, refreshToken, expiresIn: Math.floor(ACCESS_TOKEN_TTL_MS / 1000) };
+}
+
+/** Lấy Otter account UID gắn với access token (nếu có). */
+export function getOtterUidForAccessToken(token: string): string | null {
+  if (!token || !token.startsWith("otter_at_")) return null;
+  try {
+    const db = getDatabase();
+    const row = db
+      .query(`SELECT otter_uid, revoked, access_expires_at FROM oauth_tokens WHERE access_token_hash = ?`)
+      .get(hashToken(token)) as any;
+    if (!row || row.revoked || row.access_expires_at <= Date.now()) return null;
+    return row.otter_uid || null;
+  } catch {
+    return null;
+  }
 }
 
 /** Access token OAuth còn hiệu lực không (chưa thu hồi, chưa hết hạn)? */
@@ -151,12 +171,12 @@ export function rotateOAuthRefreshToken(refreshToken: string): IssuedOAuthTokens
   try {
     const db = getDatabase();
     const row = db
-      .query(`SELECT id, client_id, scope, refresh_expires_at, revoked FROM oauth_tokens WHERE refresh_token_hash = ?`)
+      .query(`SELECT id, client_id, scope, otter_uid, refresh_expires_at, revoked FROM oauth_tokens WHERE refresh_token_hash = ?`)
       .get(hashToken(refreshToken)) as any;
     if (!row || row.revoked) return null;
     if (row.refresh_expires_at && row.refresh_expires_at <= Date.now()) return null;
     db.run(`UPDATE oauth_tokens SET revoked = 1 WHERE id = ?`, [row.id]);
-    return issueOAuthTokens(row.client_id, row.scope || "all");
+    return issueOAuthTokens(row.client_id, row.scope || "all", row.otter_uid || null);
   } catch {
     return null;
   }

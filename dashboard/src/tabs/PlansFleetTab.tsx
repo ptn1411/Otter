@@ -372,7 +372,7 @@ export default function PlansFleetTab({ busy, act }: Props) {
                     label={`${n.name} (${n.nodeId})`}
                     description={
                       <Text type="supporting">
-                        {`${n.apiBase} · Dự án: ${(n.projects || []).join(", ") || "—"}`}
+                        {`${n.apiBase} · Dự án: ${(n.projects || []).join(", ") || "—"}${n.ownerUid ? ` · owner ${n.ownerUid.slice(0, 8)}…` : ""}`}
                       </Text>
                     }
                     endContent={

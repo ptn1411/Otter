@@ -23,6 +23,8 @@ import {
   revokeOAuthClient,
   listOAuthClients,
 } from "../oauth-store";
+import { getTelemetryUser } from "../telemetry";
+import { recordLocalAudit } from "../account-cloud";
 
 export interface AuthCodeRecord {
   code: string;
@@ -33,6 +35,8 @@ export interface AuthCodeRecord {
   state?: string;
   scope?: string;
   expiresAt: number;
+  /** Firebase UID của tài khoản Otter đang login trên máy (SSO bind). */
+  otterUid?: string | null;
 }
 
 // In-memory store for authorization codes (TTL 10 minutes)
@@ -331,8 +335,16 @@ export async function handleOAuthRoutes(req: Request, url: URL): Promise<Respons
     </div>
 
     <div class="notice">
-      Ứng dụng ChatGPT đang yêu cầu ủy quyền kết nối với máy tính của bạn qua Otter Daemon.
+      Ứng dụng AI (ChatGPT / Claude / Cursor…) đang yêu cầu ủy quyền kết nối với máy tính của bạn qua Otter Daemon.
     </div>
+
+    ${(() => {
+      const u = getTelemetryUser();
+      if (u?.email || u?.uid) {
+        return `<div class="notice" style="border-color:rgba(16,185,129,0.35);">SSO Otter: quyền này sẽ gắn với tài khoản <strong>${escapeHtml(u.email || u.uid || "")}</strong>.</div>`;
+      }
+      return `<div class="notice" style="border-color:rgba(251,191,36,0.35);">Bạn chưa đăng nhập tài khoản Otter trên Dashboard — vẫn cấp quyền theo máy, nhưng chưa gắn SSO account.</div>`;
+    })()}
 
     <ul class="permissions">
       <li><span>⚡</span><span>Thực thi các lệnh terminal console trong workspace an toàn</span></li>
@@ -435,6 +447,7 @@ export async function handleOAuthRoutes(req: Request, url: URL): Promise<Respons
       return Response.redirect(back.toString(), 302);
     }
 
+    const otterUser = getTelemetryUser();
     const code = "otter_code_" + crypto.randomBytes(20).toString("hex");
     saveAuthCode({
       code,
@@ -444,7 +457,13 @@ export async function handleOAuthRoutes(req: Request, url: URL): Promise<Respons
       codeChallengeMethod,
       state,
       scope,
-      expiresAt: Date.now() + 10 * 60 * 1000 // 10 phút
+      expiresAt: Date.now() + 10 * 60 * 1000, // 10 phút
+      otterUid: otterUser?.uid || null,
+    });
+    recordLocalAudit("oauth.authorize", {
+      clientId,
+      otterUid: otterUser?.uid || null,
+      email: otterUser?.email || null,
     });
 
     const redirectUrl = new URL(redirectUri);
@@ -562,14 +581,15 @@ export async function handleOAuthRoutes(req: Request, url: URL): Promise<Respons
     }
 
     // Cấp cặp token riêng cho client (không dùng token chủ — thu hồi riêng được)
-    const issued = issueOAuthTokens(record.clientId, record.scope || "all");
+    const issued = issueOAuthTokens(record.clientId, record.scope || "all", record.otterUid || null);
 
     return jsonResponse({
       access_token: issued.accessToken,
       token_type: "Bearer",
       expires_in: issued.expiresIn,
       refresh_token: issued.refreshToken,
-      scope: record.scope || "all"
+      scope: record.scope || "all",
+      otter_uid: record.otterUid || null,
     }, 200, {
       "Cache-Control": "no-store",
       "Pragma": "no-cache"

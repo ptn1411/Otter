@@ -1,15 +1,18 @@
+import { useEffect, useState } from "react";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Markdown } from "@astryxdesign/core/Markdown";
 import { Divider } from "@astryxdesign/core/Divider";
 import { PageHeader } from "../components/PageHeader";
-import { apiPost, fmtDate, type UpdateStatus } from "../api";
+import { apiGet, apiPost, fmtDate, type UpdateStatus } from "../api";
+import { useAuth } from "../auth";
 
 interface Props {
   update: UpdateStatus | null;
@@ -19,6 +22,25 @@ interface Props {
 }
 
 export default function UpdatesTab({ update, busy, act, onUpdateLoaded }: Props) {
+  const { user } = useAuth();
+  const [seenVersion, setSeenVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      setSeenVersion(null);
+      return;
+    }
+    apiGet<{ seen?: Record<string, string> }>("/api/account/updates/seen")
+      .then((r) => setSeenVersion(r.seen?.daemon || null))
+      .catch(() => setSeenVersion(null));
+  }, [user, update?.latestVersion]);
+
+  const showPersonalBanner =
+    Boolean(user) &&
+    Boolean(update?.updateAvailable) &&
+    Boolean(update?.latestVersion) &&
+    seenVersion !== update?.latestVersion;
+
   return (
     <VStack gap={6}>
       <PageHeader
@@ -39,6 +61,34 @@ export default function UpdatesTab({ update, busy, act, onUpdateLoaded }: Props)
           />
         }
       />
+
+      {showPersonalBanner && (
+        <Banner
+          status="info"
+          title={`Có bản v${update!.latestVersion} — bạn chưa đánh dấu đã xem trên tài khoản.`}
+          endContent={
+            <Button
+              label="Đã xem"
+              variant="secondary"
+              size="sm"
+              isLoading={busy === "update-ack"}
+              onClick={() =>
+                act(
+                  "update-ack",
+                  async () => {
+                    await apiPost("/api/account/updates/ack", {
+                      component: "daemon",
+                      version: update!.latestVersion,
+                    });
+                    setSeenVersion(update!.latestVersion || null);
+                  },
+                  "Đã ghi nhận bạn đã xem bản cập nhật này trên Account Cloud."
+                )
+              }
+            />
+          }
+        />
+      )}
 
       {!update ? (
         <Card padding={4}>

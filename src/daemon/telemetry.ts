@@ -93,6 +93,17 @@ export async function sendTelemetryHeartbeat(opts: {
       }),
       signal: AbortSignal.timeout(6000),
     });
+    if (res.ok) {
+      try {
+        const data = (await res.json()) as { revoked?: boolean };
+        const { handleHeartbeatRevokeFlag, flushAuditToCloud } = await import("./account-cloud");
+        if (data?.revoked) {
+          await handleHeartbeatRevokeFlag(true);
+        } else {
+          void flushAuditToCloud().catch(() => 0);
+        }
+      } catch {}
+    }
     return res.ok;
   } catch {
     return false;

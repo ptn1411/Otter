@@ -24,6 +24,7 @@ import * as path from "node:path";
 import { getAllowedWorkspaces, isFullAccessEnabled } from "./security";
 import { createPlan, getPlanStatus, resumePlan, cancelPlan, refreshPlanStatus, type PlanTaskInput } from "./plan";
 import { enqueueInjection } from "./continuous-loop";
+import { getTelemetryUser } from "./telemetry";
 
 export type FleetDispatchStatus =
   | "pending" | "running" | "done" | "blocked" | "timed_out" | "cancelled" | "failed";
@@ -59,6 +60,7 @@ export interface FleetNode {
   nodeId: string; name: string; apiBase: string;
   projects: string[]; capabilities: string[];
   lastHeartbeat: number | null; status: "online" | "stale" | "offline";
+  ownerUid: string | null;
   createdAt: number; updatedAt: number;
 }
 export interface FleetDispatch {
@@ -82,6 +84,7 @@ function rowToNode(r: Record<string, unknown>): FleetNode {
     projects: JSON.parse(String(r.projects_json || "[]")) as string[],
     capabilities: JSON.parse(String(r.capabilities_json || "[]")) as string[],
     lastHeartbeat: last, status,
+    ownerUid: r.owner_uid ? String(r.owner_uid) : null,
     createdAt: Number(r.created_at), updatedAt: Number(r.updated_at),
   };
 }
@@ -110,20 +113,22 @@ function rowToInbox(r: Record<string, unknown>): FleetInboxEntry {
   };
 }
 
-export function registerNode(db: DbLike, input: { nodeId: string; name?: string; apiBase: string; projects?: string[]; capabilities?: string[] }): FleetNode {
+export function registerNode(db: DbLike, input: { nodeId: string; name?: string; apiBase: string; projects?: string[]; capabilities?: string[]; ownerUid?: string | null }): FleetNode {
   const nodeId = input.nodeId.trim();
   const apiBase = input.apiBase.trim().replace(/\/+$/, "");
   if (!nodeId) throw new Error("nodeId must not be empty.");
   if (!/^https?:\/\//.test(apiBase)) throw new Error("apiBase must be an http(s) URL.");
   const ts = now();
+  const ownerUid = input.ownerUid ?? getTelemetryUser()?.uid ?? null;
   db.run(
-    `INSERT INTO fleet_nodes (node_id, name, api_base, projects_json, capabilities_json, last_heartbeat, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO fleet_nodes (node_id, name, api_base, projects_json, capabilities_json, last_heartbeat, created_at, updated_at, owner_uid)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(node_id) DO UPDATE SET name = excluded.name, api_base = excluded.api_base,
        projects_json = excluded.projects_json, capabilities_json = excluded.capabilities_json,
-       last_heartbeat = excluded.last_heartbeat, updated_at = excluded.updated_at`,
+       last_heartbeat = excluded.last_heartbeat, updated_at = excluded.updated_at,
+       owner_uid = COALESCE(excluded.owner_uid, fleet_nodes.owner_uid)`,
     [nodeId, input.name?.trim() || nodeId, apiBase,
-     JSON.stringify(input.projects || []), JSON.stringify(input.capabilities || []), ts, ts, ts],
+     JSON.stringify(input.projects || []), JSON.stringify(input.capabilities || []), ts, ts, ts, ownerUid],
   );
   return getNode(db, nodeId)!;
 }

@@ -83,7 +83,7 @@ export default function App({
   mode: "dark" | "light";
   onToggleMode: () => void;
 }) {
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, signInViaWebPortal } = useAuth();
   const [view, setView] = useState<SectionKey>(initialSectionFromHash);
   const [officeEpoch, setOfficeEpoch] = useState(0);
 
@@ -115,16 +115,18 @@ export default function App({
   const [tokenInput, setTokenInput] = useState("");
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [deviceRevokedAt, setDeviceRevokedAt] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [h, t, fa, tg, upd, oc] = await Promise.all([
+      const [h, t, fa, tg, upd, oc, acc] = await Promise.all([
         apiGet<HealthInfo>("/health"),
         apiGet<TunnelInfo>("/api/system/tunnel").catch(() => null),
         apiGet<{ fullAccess: boolean }>("/api/system/security/full-access").catch(() => null),
         apiGet<ToolGroupsResponse>("/api/tool-groups").catch(() => null),
         apiGet<UpdateStatus>("/api/update/status").catch(() => null),
         apiGet<{ clients: OAuthClientInfo[] }>("/api/oauth/clients").catch(() => null),
+        apiGet<{ revoked?: { at?: string } | null }>("/api/account/status").catch(() => null),
       ]);
       setHealth(h);
       setTunnel(t);
@@ -132,6 +134,7 @@ export default function App({
       setToolGroups(tg);
       setUpdate(upd);
       setOauthClients(oc?.clients ?? null);
+      setDeviceRevokedAt(acc?.revoked?.at || null);
       setNeedToken(tg === null && upd === null && oc === null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setNeedToken(true);
@@ -226,7 +229,7 @@ export default function App({
                 label="Đăng nhập"
                 variant="primary"
                 size="sm"
-                onClick={() => selectView("security")}
+                onClick={() => signInViaWebPortal()}
               />
             ))}
         </HStack>
@@ -418,6 +421,41 @@ export default function App({
           )}
 
           {tokenBanner}
+
+          {deviceRevokedAt && (
+            <Banner
+              status="error"
+              title="Thiết bị này đã bị thu hồi từ tài khoản Otter"
+              description={`Đăng nhập lại để gắn lại máy. Thu hồi lúc ${deviceRevokedAt}.`}
+              endContent={
+                <Button
+                  label="Đăng nhập lại"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    selectView("security");
+                    signInViaWebPortal();
+                  }}
+                />
+              }
+            />
+          )}
+
+          {user && update?.updateAvailable && update.latestVersion && (
+            <Banner
+              status="info"
+              title={`Có bản cập nhật v${update.latestVersion}`}
+              description="Xem ghi chú phát hành và đánh dấu đã xem trên tài khoản (Account Cloud)."
+              endContent={
+                <Button
+                  label="Xem cập nhật"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => selectView("updates")}
+                />
+              }
+            />
+          )}
 
           <Suspense fallback={<div className="dash-mono">Đang tải…</div>}>
             {view === "overview" && (

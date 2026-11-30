@@ -1,18 +1,26 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   onAuthStateChanged,
-  signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  signInWithCustomToken,
   signOut,
   type User,
 } from "firebase/auth";
-import { auth, googleProvider } from "./firebase";
+import { auth } from "./firebase";
 import { apiPost } from "./api";
+import {
+  buildWebLoginUrl,
+  clearAuthCallbackHash,
+  exchangeIdTokenForCustomToken,
+  readAuthCallbackIdToken,
+} from "./login-bridge";
 
 interface AuthState {
   user: User | null;
   isLoading: boolean;
+  /** Mở https://otter.gpt.io.vn để đăng nhập, rồi callback về localhost. */
+  signInViaWebPortal: () => void;
   signInGoogle: () => Promise<void>;
   signInEmail: (email: string, password: string) => Promise<void>;
   registerEmail: (email: string, password: string) => Promise<void>;
@@ -20,6 +28,23 @@ interface AuthState {
 }
 
 const AuthContext = createContext<AuthState | null>(null);
+
+async function pushAccountSession(u: User | null) {
+  if (!u) {
+    apiPost("/api/account/session", { clear: true }).catch(() => {});
+    apiPost("/api/system/telemetry/user", { clear: true }).catch(() => {});
+    return;
+  }
+  try {
+    const idToken = await u.getIdToken(/* forceRefresh */ false);
+    await apiPost("/api/account/session", { idToken });
+  } catch {}
+  apiPost("/api/system/telemetry/user", {
+    uid: u.uid,
+    email: u.email,
+    displayName: u.displayName,
+  }).catch(() => {});
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -29,23 +54,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
       setIsLoading(false);
-      // Đồng bộ trạng thái người dùng đang hoạt động về Otter daemon cục bộ (bỏ qua lỗi nếu daemon đang tắt)
-      if (u) {
-        apiPost("/api/system/telemetry/user", {
-          uid: u.uid,
-          email: u.email,
-          displayName: u.displayName,
-        }).catch(() => {});
-      }
+      void pushAccountSession(u);
     });
     return unsub;
+  }, []);
+
+  // Làm mới ID token định kỳ để daemon vẫn sync được (token ~1h).
+  useEffect(() => {
+    if (!user) return;
+    const tick = () => {
+      void user.getIdToken(true).then((idToken) => {
+        apiPost("/api/account/session", { idToken }).catch(() => {});
+      });
+    };
+    const id = window.setInterval(tick, 45 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, [user]);
+
+  // Nhận callback từ otter.gpt.io.vn: #auth-callback?id_token=...
+  useEffect(() => {
+    const idToken = readAuthCallbackIdToken();
+    if (!idToken) return;
+
+    let cancelled = false;
+    (async () => {
+      setIsLoading(true);
+      try {
+        const customToken = await exchangeIdTokenForCustomToken(idToken);
+        if (cancelled) return;
+        await signInWithCustomToken(auth, customToken);
+        clearAuthCallbackHash();
+      } catch (err) {
+        console.error("[Auth] Callback login thất bại:", err);
+        clearAuthCallbackHash();
+        if (!cancelled) setIsLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const value: AuthState = {
     user,
     isLoading,
+    signInViaWebPortal: () => {
+      window.location.href = buildWebLoginUrl();
+    },
     signInGoogle: async () => {
-      await signInWithPopup(auth, googleProvider);
+      // Google popup trên localhost thường lỗi authorized domains → dùng cổng web.
+      window.location.href = buildWebLoginUrl();
     },
     signInEmail: async (email, password) => {
       await signInWithEmailAndPassword(auth, email, password);
@@ -55,7 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     logout: async () => {
       await signOut(auth);
-      apiPost("/api/system/telemetry/user", { clear: true }).catch(() => {});
+      await pushAccountSession(null);
     },
   };
 
@@ -88,6 +147,7 @@ export function firebaseErrorMessage(err: unknown): string {
     case "auth/too-many-requests":
       return "Thử quá nhiều lần. Đợi một lúc rồi thử lại.";
     default:
+      if (err instanceof Error && err.message) return err.message;
       return "Đăng nhập thất bại. Vui lòng thử lại.";
   }
 }

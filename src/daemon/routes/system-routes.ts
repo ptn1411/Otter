@@ -135,6 +135,13 @@ export async function handleSystemRoutes(req: Request, url: URL, port: number): 
     try { body = await req.json(); } catch {}
     const enabled = Boolean(body?.enabled ?? true);
     setFullAccess(enabled, true);
+    try {
+      const { recordLocalAudit, flushAuditToCloud } = await import("../account-cloud");
+      recordLocalAudit(enabled ? "security.full_access.enable" : "security.full_access.disable", {
+        enabled,
+      });
+      void flushAuditToCloud().catch(() => 0);
+    } catch {}
     return jsonResponse({
       success: true,
       fullAccess: isFullAccessEnabled(),

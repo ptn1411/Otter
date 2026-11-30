@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Section } from "@astryxdesign/core/Section";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
@@ -10,28 +10,96 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Avatar } from "@astryxdesign/core/Avatar";
+import { Badge } from "@astryxdesign/core/Badge";
 import { useAuth, firebaseErrorMessage } from "../auth";
 import { GoogleLogo } from "../components/Icons";
+import { buildLocalAuthCallbackUrl, readReturnToFromHash } from "../login-bridge";
+import type { User } from "firebase/auth";
+
+async function redirectToLocalDashboard(user: User, returnTo: string) {
+  const idToken = await user.getIdToken(/* forceRefresh */ true);
+  window.location.href = buildLocalAuthCallbackUrl(returnTo, idToken);
+}
 
 export default function Login() {
-  const { user, signInGoogle, signInEmail, registerEmail, logout } = useAuth();
+  const { user, signInGoogle, signInEmail, registerEmail, logout, isLoading } = useAuth();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+  const [bridging, setBridging] = useState(false);
+
+  useEffect(() => {
+    setReturnTo(readReturnToFromHash());
+  }, []);
+
+  // Đã đăng nhập sẵn + có return_to từ Dashboard local → đẩy token về localhost.
+  useEffect(() => {
+    if (isLoading || !user || !returnTo || bridging) return;
+    let cancelled = false;
+    (async () => {
+      setBridging(true);
+      try {
+        await redirectToLocalDashboard(user, returnTo);
+      } catch (err) {
+        if (!cancelled) {
+          setError(firebaseErrorMessage(err));
+          setBridging(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoading, user, returnTo, bridging]);
 
   async function run(fn: () => Promise<void>) {
     setError(null);
     setBusy(true);
     try {
       await fn();
-      window.location.hash = "#/";
+      // onAuthStateChanged / effect phía trên sẽ redirect nếu có return_to.
+      if (!returnTo) {
+        window.location.hash = "#/";
+      }
     } catch (err) {
       setError(firebaseErrorMessage(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  if (user && returnTo) {
+    return (
+      <Section paddingBlock={10} paddingInline={6}>
+        <div className="otter-wrap-auth">
+          <Card padding={6}>
+            <VStack gap={4}>
+              <Badge variant="success" label="Đăng nhập Dashboard local" />
+              <Heading level={1}>Đang chuyển về máy bạn…</Heading>
+              <Text type="supporting">
+                Đã xác thực trên otter.gpt.io.vn. Đang gửi phiên đăng nhập về{" "}
+                <span className="otter-mono">{returnTo}</span>
+              </Text>
+              {error && <Banner status="error" title={error} />}
+              {error && (
+                <Button
+                  label="Thử gửi lại về Dashboard"
+                  variant="primary"
+                  isLoading={bridging}
+                  onClick={() => {
+                    setError(null);
+                    setBridging(false);
+                  }}
+                />
+              )}
+            </VStack>
+          </Card>
+        </div>
+      </Section>
+    );
   }
 
   if (user) {
@@ -78,11 +146,18 @@ export default function Login() {
         <VStack gap={5}>
           <VStack gap={2}>
             <Heading level={1}>
-              {mode === "login" ? "Đăng nhập Otter" : "Tạo tài khoản Otter"}
+              {returnTo
+                ? "Đăng nhập để mở Dashboard local"
+                : mode === "login"
+                  ? "Đăng nhập Otter"
+                  : "Tạo tài khoản Otter"}
             </Heading>
             <Text type="supporting">
-              Theo dõi các bản phát hành mới và quản lý kết nối Otter của bạn ở một nơi.
+              {returnTo
+                ? "Sau khi đăng nhập, Otter sẽ tự chuyển bạn về Dashboard trên máy (localhost:1993)."
+                : "Theo dõi các bản phát hành mới và quản lý kết nối Otter của bạn ở một nơi."}
             </Text>
+            {returnTo && <Badge variant="neutral" label="Callback → localhost Dashboard" />}
           </VStack>
 
           <Card padding={6}>

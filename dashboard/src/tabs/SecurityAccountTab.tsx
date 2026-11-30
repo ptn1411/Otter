@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Grid } from "@astryxdesign/core/Grid";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
@@ -16,7 +16,7 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { GoogleLogo } from "../components/Icons";
 import { useAuth, firebaseErrorMessage } from "../auth";
-import { apiPost, fmtDate, type OAuthClientInfo } from "../api";
+import { apiGet, apiPost, fmtDate, type OAuthClientInfo } from "../api";
 
 interface Props {
   oauthClients: OAuthClientInfo[] | null;
@@ -24,13 +24,70 @@ interface Props {
   act: (key: string, fn: () => Promise<void>, okText?: string) => Promise<void>;
 }
 
+type CloudDevice = {
+  clientId: string;
+  hostname?: string;
+  platform?: string;
+  version?: string;
+  lastSeenAt?: string;
+  online?: boolean;
+  status?: string;
+};
+
+type AuditEvent = {
+  id: string;
+  action: string;
+  detail?: string | null;
+  createdAt: string;
+  clientId?: string | null;
+};
+
+const BACKUP_KINDS = [
+  { kind: "backup.bookmarks", label: "Bookmarks" },
+  { kind: "backup.commands", label: "Custom commands" },
+  { kind: "backup.fb_playbook", label: "FB Sales playbook" },
+] as const;
+
 export default function SecurityAccountTab({ oauthClients, busy, act }: Props) {
-  const { user, isLoading, signInGoogle, signInEmail, registerEmail, logout } = useAuth();
+  const { user, isLoading, signInViaWebPortal, signInEmail, registerEmail, logout } = useAuth();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+
+  const [cloudReady, setCloudReady] = useState(false);
+  const [devices, setDevices] = useState<CloudDevice[] | null>(null);
+  const [audit, setAudit] = useState<AuditEvent[] | null>(null);
+  const [passphrase, setPassphrase] = useState("");
+  const [cloudMsg, setCloudMsg] = useState<string | null>(null);
+  const [cloudErr, setCloudErr] = useState<string | null>(null);
+
+  const refreshCloud = useCallback(async () => {
+    if (!user) {
+      setCloudReady(false);
+      setDevices(null);
+      setAudit(null);
+      return;
+    }
+    try {
+      const st = await apiGet<{ ok: boolean; hasIdToken?: boolean }>("/api/account/status");
+      setCloudReady(Boolean(st.hasIdToken));
+      if (!st.hasIdToken) return;
+      const [dev, aud] = await Promise.all([
+        apiGet<{ devices: CloudDevice[] }>("/api/account/devices").catch(() => ({ devices: [] })),
+        apiGet<{ events: AuditEvent[] }>("/api/account/audit?limit=30").catch(() => ({ events: [] })),
+      ]);
+      setDevices(dev.devices || []);
+      setAudit(aud.events || []);
+    } catch {
+      setCloudReady(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void refreshCloud();
+  }, [refreshCloud]);
 
   async function runAuth(fn: () => Promise<void>) {
     setAuthError(null);
@@ -45,11 +102,23 @@ export default function SecurityAccountTab({ oauthClients, busy, act }: Props) {
     }
   }
 
+  async function runCloud(fn: () => Promise<void>, ok?: string) {
+    setCloudErr(null);
+    setCloudMsg(null);
+    try {
+      await fn();
+      if (ok) setCloudMsg(ok);
+      await refreshCloud();
+    } catch (err) {
+      setCloudErr(err instanceof Error ? err.message : "Thao tác cloud thất bại");
+    }
+  }
+
   return (
     <VStack gap={6}>
       <PageHeader
         title="Tài khoản & Bảo mật"
-        description="Đăng nhập tài khoản Firebase Otter và quản lý quyền truy cập OAuth 2.1 của từng ứng dụng AI."
+        description="Đăng nhập tài khoản Firebase Otter, đồng bộ cấu hình cloud, backup mã hóa và quản lý thiết bị / OAuth."
       />
 
       <Grid columns={{ minWidth: 320, max: 2 }} gap={5} align="start">
@@ -81,8 +150,8 @@ export default function SecurityAccountTab({ oauthClients, busy, act }: Props) {
                 </HStack>
                 <Divider />
                 <Text type="supporting">
-                  Otter là mã nguồn mở miễn phí (MIT). Tài khoản Firebase dùng để đồng bộ thông báo
-                  cập nhật và các dịch vụ mở rộng của bạn.
+                  Otter là mã nguồn mở miễn phí (MIT). Tài khoản dùng để đồng bộ cấu hình, backup
+                  mã hóa, thiết bị và nhật ký bảo mật giữa các máy của bạn.
                 </Text>
                 <HStack>
                   <Button
@@ -97,18 +166,22 @@ export default function SecurityAccountTab({ oauthClients, busy, act }: Props) {
             ) : (
               <VStack gap={4}>
                 <Text type="supporting">
-                  Đăng nhập bằng Google hoặc email để liên kết tài khoản Otter của bạn.
+                  Đăng nhập trên otter.gpt.io.vn (Google/email), rồi Otter tự chuyển về Dashboard
+                  localhost. Cách này tránh lỗi domain Firebase trên máy local.
                 </Text>
                 {authError && <Banner status="error" title={authError} />}
                 <Button
-                  label="Tiếp tục với Google"
-                  variant="secondary"
+                  label="Đăng nhập trên otter.gpt.io.vn"
+                  variant="primary"
                   size="md"
                   icon={<GoogleLogo size={18} />}
                   isLoading={authBusy}
-                  onClick={() => runAuth(signInGoogle)}
+                  onClick={() => {
+                    setAuthError(null);
+                    signInViaWebPortal();
+                  }}
                 />
-                <Divider label="hoặc dùng email" />
+                <Divider label="hoặc email ngay trên máy" />
                 <TextInput
                   label="Email"
                   type="email"
@@ -182,7 +255,7 @@ export default function SecurityAccountTab({ oauthClients, busy, act }: Props) {
             <Card padding={4}>
               <EmptyState
                 title="Chưa có AI nào kết nối qua OAuth"
-                description="Khi ChatGPT hoặc Claude kết nối bằng OAuth, chúng sẽ xuất hiện tại đây để bạn quản lý và thu hồi riêng từng ứng dụng."
+                description="Khi ChatGPT hoặc Claude kết nối bằng OAuth, chúng sẽ xuất hiện tại đây để bạn quản lý và thu hồi riêng từng ứng dụng. Token mới sẽ gắn otter_uid nếu bạn đã đăng nhập."
               />
             </Card>
           ) : (
@@ -221,6 +294,194 @@ export default function SecurityAccountTab({ oauthClients, busy, act }: Props) {
           )}
         </VStack>
       </Grid>
+
+      {user && (
+        <VStack gap={4}>
+          <HStack justify="between" align="center" wrap="wrap" gap={2}>
+            <Heading level={2}>Account Cloud</Heading>
+            <Badge
+              variant={cloudReady ? "success" : "warning"}
+              label={cloudReady ? "Đã nối license cloud" : "Chưa có ID token"}
+            />
+          </HStack>
+          {cloudMsg && <Banner status="success" title={cloudMsg} />}
+          {cloudErr && <Banner status="error" title={cloudErr} />}
+
+          <Grid columns={{ minWidth: 280, max: 3 }} gap={4} align="start">
+            <Card padding={5}>
+              <VStack gap={3}>
+                <Heading level={3}>Đồng bộ cấu hình</Heading>
+                <Text type="supporting">
+                  Đẩy / kéo tool-groups và mcp_config (env secrets được che khi đẩy lên cloud).
+                </Text>
+                <HStack gap={2} wrap="wrap">
+                  <Button
+                    label="Đẩy lên cloud"
+                    variant="primary"
+                    size="sm"
+                    isLoading={busy === "cloud-push"}
+                    onClick={() =>
+                      act(
+                        "cloud-push",
+                        async () => {
+                          await runCloud(async () => {
+                            await apiPost("/api/account/config/push");
+                          }, "Đã đẩy cấu hình lên cloud.");
+                        }
+                      )
+                    }
+                  />
+                  <Button
+                    label="Kéo về máy"
+                    variant="secondary"
+                    size="sm"
+                    isLoading={busy === "cloud-pull"}
+                    onClick={() =>
+                      act(
+                        "cloud-pull",
+                        async () => {
+                          await runCloud(async () => {
+                            await apiPost("/api/account/config/pull");
+                          }, "Đã kéo cấu hình về máy này.");
+                        }
+                      )
+                    }
+                  />
+                </HStack>
+              </VStack>
+            </Card>
+
+            <Card padding={5}>
+              <VStack gap={3}>
+                <Heading level={3}>Backup mã hóa</Heading>
+                <Text type="supporting">
+                  AES-256-GCM với passphrase chỉ bạn biết. Passphrase không được gửi lên server.
+                </Text>
+                <TextInput
+                  label="Passphrase"
+                  type="password"
+                  placeholder="Tối thiểu 6 ký tự"
+                  value={passphrase}
+                  onChange={setPassphrase}
+                  autoComplete="new-password"
+                />
+                {BACKUP_KINDS.map((b) => (
+                  <HStack key={b.kind} gap={2} wrap="wrap" align="center">
+                    <Text weight="semibold">{b.label}</Text>
+                    <Button
+                      label="Đẩy"
+                      variant="secondary"
+                      size="sm"
+                      isDisabled={passphrase.length < 6}
+                      onClick={() =>
+                        void runCloud(async () => {
+                          await apiPost("/api/account/backup/push", {
+                            kind: b.kind,
+                            passphrase,
+                          });
+                        }, `Đã backup ${b.label}.`)
+                      }
+                    />
+                    <Button
+                      label="Khôi phục"
+                      variant="ghost"
+                      size="sm"
+                      isDisabled={!passphrase}
+                      onClick={() =>
+                        void runCloud(async () => {
+                          await apiPost("/api/account/backup/pull", {
+                            kind: b.kind,
+                            passphrase,
+                          });
+                        }, `Đã khôi phục ${b.label}.`)
+                      }
+                    />
+                  </HStack>
+                ))}
+              </VStack>
+            </Card>
+
+            <Card padding={5}>
+              <VStack gap={3}>
+                <Heading level={3}>Thiết bị của bạn</Heading>
+                {!devices ? (
+                  <Text type="supporting">Đang tải…</Text>
+                ) : devices.length === 0 ? (
+                  <EmptyState
+                    title="Chưa có thiết bị"
+                    description="Máy chạy daemon sẽ hiện sau heartbeat đầu tiên khi đã đăng nhập."
+                  />
+                ) : (
+                  <List hasDividers>
+                    {devices.map((d) => (
+                      <ListItem
+                        key={d.clientId}
+                        label={d.hostname || d.clientId}
+                        description={
+                          <Text type="supporting">
+                            {`${d.platform || "?"} · v${d.version || "?"} · ${d.online ? "online" : "offline"} · ${fmtDate(d.lastSeenAt)}`}
+                          </Text>
+                        }
+                        endContent={
+                          d.status === "revoked" ? (
+                            <Badge variant="error" label="Đã thu hồi" />
+                          ) : (
+                            <Button
+                              label="Thu hồi"
+                              variant="destructive"
+                              size="sm"
+                              onClick={() =>
+                                void runCloud(async () => {
+                                  await apiPost("/api/account/devices/revoke", {
+                                    clientId: d.clientId,
+                                  });
+                                }, `Đã thu hồi ${d.hostname || d.clientId}.`)
+                              }
+                            />
+                          )
+                        }
+                      />
+                    ))}
+                  </List>
+                )}
+              </VStack>
+            </Card>
+          </Grid>
+
+          <Card padding={5}>
+            <VStack gap={3}>
+              <HStack justify="between" align="center">
+                <Heading level={3}>Nhật ký bảo mật (audit)</Heading>
+                <Button
+                  label="Làm mới"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void refreshCloud()}
+                />
+              </HStack>
+              {!audit ? (
+                <Text type="supporting">Đang tải…</Text>
+              ) : audit.length === 0 ? (
+                <Text type="supporting">Chưa có sự kiện.</Text>
+              ) : (
+                <List hasDividers>
+                  {audit.map((e) => (
+                    <ListItem
+                      key={e.id}
+                      label={e.action}
+                      description={
+                        <Text type="supporting">
+                          {`${fmtDate(e.createdAt)}${e.detail ? ` · ${String(e.detail).slice(0, 120)}` : ""}`}
+                        </Text>
+                      }
+                    />
+                  ))}
+                </List>
+              )}
+            </VStack>
+          </Card>
+        </VStack>
+      )}
     </VStack>
   );
 }

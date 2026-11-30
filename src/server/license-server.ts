@@ -13,6 +13,21 @@ import {
   getAdminSecret,
 } from "./admin-auth";
 import { renderAdminLoginPage, renderAdminDashboard } from "./views";
+import {
+  appendUserAudit,
+  ensureAccountCloudTables,
+  extractBearerOrBodyToken,
+  getUserBlob,
+  ingestAuditBatch,
+  isAccountBlobKind,
+  isDeviceRevoked,
+  listUserAudit,
+  listUserBlobs,
+  listUserDevices,
+  revokeUserDevice,
+  upsertUserBlob,
+  ACCOUNT_BLOB_KINDS,
+} from "./account-cloud";
 
 /** Người dùng gửi nhịp trong vòng 10 phút gần nhất được tính là đang online. */
 export const ONLINE_WINDOW_MS = 10 * 60 * 1000;
@@ -85,6 +100,11 @@ export function initLicenseDatabase(dbPath?: string): Database {
   try {
     db.run("ALTER TABLE app_versions ADD COLUMN sha256 TEXT");
   } catch {}
+  try {
+    db.run("ALTER TABLE active_users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
+  } catch {}
+
+  ensureAccountCloudTables(db);
 
   // Khởi tạo phiên bản mặc định ban đầu nếu chưa có
   try {
@@ -248,6 +268,7 @@ export function recordUserHeartbeat(db: Database, input: HeartbeatInput): {
   ok: boolean;
   client_id: string;
   last_seen_at: string;
+  revoked: boolean;
 } {
   const clientId = String(input.client_id || "").trim().slice(0, 128);
   if (!clientId) {
@@ -264,6 +285,7 @@ export function recordUserHeartbeat(db: Database, input: HeartbeatInput): {
   const hostname = cleanText(input.hostname, 120);
   const source = cleanText(input.source, 32) || "daemon";
   const ipAddress = cleanText(input.ip_address, 64);
+  const alreadyRevoked = isDeviceRevoked(db, clientId);
 
   if (input.clear_identity) {
     db.run(
@@ -281,7 +303,8 @@ export function recordUserHeartbeat(db: Database, input: HeartbeatInput): {
         source = excluded.source,
         ip_address = COALESCE(excluded.ip_address, active_users.ip_address),
         last_seen_at = excluded.last_seen_at,
-        heartbeat_count = active_users.heartbeat_count + 1`,
+        heartbeat_count = active_users.heartbeat_count + 1,
+        status = CASE WHEN active_users.status = 'revoked' THEN 'revoked' ELSE 'active' END`,
       [clientId, appVersion, platform, arch, hostname, source, ipAddress, nowIso, nowIso]
     );
   } else {
@@ -300,12 +323,18 @@ export function recordUserHeartbeat(db: Database, input: HeartbeatInput): {
         source = excluded.source,
         ip_address = COALESCE(excluded.ip_address, active_users.ip_address),
         last_seen_at = excluded.last_seen_at,
-        heartbeat_count = active_users.heartbeat_count + 1`,
+        heartbeat_count = active_users.heartbeat_count + 1,
+        status = CASE WHEN active_users.status = 'revoked' THEN 'revoked' ELSE 'active' END`,
       [clientId, firebaseUid, email, displayName, appVersion, platform, arch, hostname, source, ipAddress, nowIso, nowIso]
     );
   }
 
-  return { ok: true, client_id: clientId, last_seen_at: nowIso };
+  return {
+    ok: true,
+    client_id: clientId,
+    last_seen_at: nowIso,
+    revoked: alreadyRevoked || isDeviceRevoked(db, clientId),
+  };
 }
 
 export interface DownloadEventInput {
@@ -582,6 +611,54 @@ export function startLicenseServer(
         );
       }
 
+      // 0b. Đổi Firebase ID token → custom token cho Dashboard localhost
+      // (login trên https://otter.gpt.io.vn rồi callback về http://127.0.0.1:1993/dashboard)
+      if (url.pathname === "/api/auth/dashboard-custom-token" && req.method === "POST") {
+        try {
+          const body = (await req.json().catch(() => ({}))) as any;
+          const idToken = String(body.idToken || body.id_token || "").trim();
+          if (!idToken) {
+            return Response.json(
+              { ok: false, error: "Thiếu idToken" },
+              { status: 400, headers: corsHeaders }
+            );
+          }
+          const verified = await verifyFirebaseIdToken(idToken);
+          if (!verified.valid || !verified.uid) {
+            return Response.json(
+              { ok: false, error: verified.error || "Token không hợp lệ hoặc đã hết hạn" },
+              { status: 401, headers: corsHeaders }
+            );
+          }
+          initFirebaseAdmin();
+          if (getApps().length === 0) {
+            return Response.json(
+              { ok: false, error: "Firebase Admin chưa sẵn sàng trên license server" },
+              { status: 503, headers: corsHeaders }
+            );
+          }
+          // Không nhét email vào custom claims (reserved / dễ xung đột với Firebase Auth).
+          const customToken = await getAuth().createCustomToken(verified.uid, {
+            otter_bridge: true,
+          });
+          return Response.json(
+            {
+              ok: true,
+              customToken,
+              uid: verified.uid,
+              email: verified.email || null,
+              name: verified.name || null,
+            },
+            { headers: corsHeaders }
+          );
+        } catch (err: any) {
+          return Response.json(
+            { ok: false, error: err?.message || "Không tạo được custom token" },
+            { status: 500, headers: corsHeaders }
+          );
+        }
+      }
+
       // 1. Đăng nhập / đăng xuất Quản trị viên (Google Firebase)
       if (url.pathname === "/api/admin/login-firebase" && req.method === "POST") {
         try {
@@ -675,11 +752,106 @@ export function startLicenseServer(
           });
 
           return Response.json(
-            { ok: true, client_id: result.client_id, server_time: result.last_seen_at },
+            {
+              ok: true,
+              client_id: result.client_id,
+              server_time: result.last_seen_at,
+              revoked: result.revoked === true,
+            },
             { headers: corsHeaders }
           );
         } catch (err: any) {
           return Response.json({ ok: false, error: err.message }, { status: 400, headers: corsHeaders });
+        }
+      }
+
+      // 2b. Account Cloud — blob sync / devices / audit (auth Firebase ID token)
+      if (url.pathname.startsWith("/api/account/") && (req.method === "GET" || req.method === "POST")) {
+        try {
+          const body = req.method === "POST" ? ((await req.json().catch(() => ({}))) as any) : {};
+          const idToken = extractBearerOrBodyToken(req, body);
+          if (!idToken) {
+            return Response.json({ ok: false, error: "Thiếu Firebase ID token" }, { status: 401, headers: corsHeaders });
+          }
+          const verified = await verifyFirebaseIdToken(idToken);
+          if (!verified.valid || !verified.uid) {
+            return Response.json(
+              { ok: false, error: verified.error || "Token không hợp lệ" },
+              { status: 401, headers: corsHeaders }
+            );
+          }
+          const uid = verified.uid;
+
+          if (url.pathname === "/api/account/blobs" && req.method === "GET") {
+            return Response.json(
+              { ok: true, kinds: ACCOUNT_BLOB_KINDS, blobs: listUserBlobs(db, uid) },
+              { headers: corsHeaders }
+            );
+          }
+
+          if (url.pathname === "/api/account/blob" && req.method === "GET") {
+            const kind = url.searchParams.get("kind") || "";
+            if (!isAccountBlobKind(kind)) {
+              return Response.json({ ok: false, error: "kind không hợp lệ" }, { status: 400, headers: corsHeaders });
+            }
+            const blob = getUserBlob(db, uid, kind);
+            return Response.json({ ok: true, blob }, { headers: corsHeaders });
+          }
+
+          if (url.pathname === "/api/account/blob" && req.method === "POST") {
+            const kind = String(body.kind || "");
+            if (!isAccountBlobKind(kind)) {
+              return Response.json({ ok: false, error: "kind không hợp lệ" }, { status: 400, headers: corsHeaders });
+            }
+            const payload = typeof body.payload === "string" ? body.payload : JSON.stringify(body.payload ?? {});
+            if (payload.length > 2_000_000) {
+              return Response.json({ ok: false, error: "payload quá lớn (max 2MB)" }, { status: 413, headers: corsHeaders });
+            }
+            const saved = upsertUserBlob(db, uid, kind, payload, body.encrypted === true);
+            appendUserAudit(db, {
+              firebase_uid: uid,
+              action: body.encrypted === true ? "cloud.backup.upsert" : "cloud.blob.upsert",
+              detail: kind,
+            });
+            return Response.json({ ok: true, ...saved, kind }, { headers: corsHeaders });
+          }
+
+          if (url.pathname === "/api/account/devices" && req.method === "GET") {
+            return Response.json(
+              { ok: true, devices: listUserDevices(db, uid, ONLINE_WINDOW_MS) },
+              { headers: corsHeaders }
+            );
+          }
+
+          if (url.pathname === "/api/account/devices/revoke" && req.method === "POST") {
+            const clientId = String(body.clientId || body.client_id || "").trim();
+            if (!clientId) {
+              return Response.json({ ok: false, error: "Thiếu clientId" }, { status: 400, headers: corsHeaders });
+            }
+            const res = revokeUserDevice(db, uid, clientId, body.reason);
+            if (!res.ok) {
+              return Response.json(res, { status: 400, headers: corsHeaders });
+            }
+            return Response.json({ ok: true }, { headers: corsHeaders });
+          }
+
+          if (url.pathname === "/api/account/audit" && req.method === "GET") {
+            const limit = Number(url.searchParams.get("limit") || 50);
+            return Response.json(
+              { ok: true, events: listUserAudit(db, uid, limit) },
+              { headers: corsHeaders }
+            );
+          }
+
+          if (url.pathname === "/api/account/audit" && req.method === "POST") {
+            const events = Array.isArray(body.events) ? body.events : [];
+            const n = ingestAuditBatch(db, uid, events);
+            return Response.json({ ok: true, ingested: n }, { headers: corsHeaders });
+          }
+
+          return Response.json({ ok: false, error: "Not Found" }, { status: 404, headers: corsHeaders });
+        } catch (err: any) {
+          return Response.json({ ok: false, error: err.message }, { status: 500, headers: corsHeaders });
         }
       }
 

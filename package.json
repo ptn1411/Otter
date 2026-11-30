@@ -38,6 +38,8 @@
     "license:activate": "bun src/daemon/license/keygen-tool.ts --activate",
     "license:server": "bun src/server/license-server.ts",
     "telemetry:server": "bun src/server/license-server.ts",
+    "firebase:rules": "bun scripts/deploy-firebase-rules.ts",
+    "firebase:security-test": "bun scripts/test-firebase-security.ts",
     "i18n:generate": "bun scripts/generate-i18n.ts",
     "i18n:check": "bun scripts/check-i18n.ts"
   },
