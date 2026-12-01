@@ -44,16 +44,7 @@ MUSE_EXCHANGE.md
 
 .agents/
 
-/bin/*
-!/bin/cua*
-!/bin/*.cmd
-!/bin/*.ps1
-/bin/skills/
-/bin/cloudflared*
-/bin/codebase-memory-mcp*
-/bin/cua/*.exe
-/bin/cua/*.dll
-/bin/cua/*.node
+/bin/
 
 # Environment & credentials
 .env

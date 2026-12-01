@@ -17,6 +17,7 @@ import {
   fmtTokens,
   type ExternalMcpServer,
   type ToolGroupsResponse,
+  type ToolPrefItem,
 } from "../api";
 
 interface Props {
@@ -34,10 +35,16 @@ export default function ToolsTab({
 }: Props) {
   const [search, setSearch] = useState("");
   const [servers, setServers] = useState<ExternalMcpServer[] | null>(null);
+  const [toolPrefs, setToolPrefs] = useState<ToolPrefItem[]>([]);
+  const [pinToolInput, setPinToolInput] = useState("");
 
   const loadServers = useCallback(async () => {
-    const srv = await apiGet<{ servers?: ExternalMcpServer[] }>("/api/mcp/servers").catch(() => null);
+    const [srv, prefs] = await Promise.all([
+      apiGet<{ servers?: ExternalMcpServer[] }>("/api/mcp/servers").catch(() => null),
+      apiGet<{ items?: ToolPrefItem[] }>("/api/tool-prefs?limit=30").catch(() => null),
+    ]);
     if (srv) setServers(srv.servers || []);
+    if (prefs) setToolPrefs(prefs.items || []);
   }, []);
 
   useEffect(() => {
@@ -201,6 +208,86 @@ export default function ToolsTab({
                         label={s.status.toUpperCase()}
                       />
                     </HStack>
+                  }
+                />
+              ))}
+            </List>
+          </Card>
+        )}
+      </VStack>
+
+      {/* Tool hay dùng & đã ghim (đồng bộ qua Account Cloud) */}
+      <VStack gap={3}>
+        <HStack justify="between" align="center" gap={2} wrap="wrap">
+          <Heading level={2}>Tool hay dùng & đã ghim</Heading>
+          <Badge variant="neutral" label={`${toolPrefs.length} tools`} />
+        </HStack>
+        <Card padding={4}>
+          <HStack gap={2} align="end" wrap="wrap">
+            <TextInput
+              label="Ghim tool theo tên"
+              placeholder="Ví dụ: browser_open, execute_terminal_command"
+              value={pinToolInput}
+              onChange={setPinToolInput}
+            />
+            <Button
+              label="Ghim tool"
+              size="sm"
+              variant="primary"
+              isDisabled={!pinToolInput.trim()}
+              isLoading={busy === "tool-pin-add"}
+              onClick={() =>
+                act(
+                  "tool-pin-add",
+                  async () => {
+                    await apiPost(`/api/tool-prefs/${encodeURIComponent(pinToolInput.trim())}/pin`, {
+                      pinned: true,
+                    });
+                    setPinToolInput("");
+                    await loadServers();
+                  },
+                  "Đã ghim tool vào danh sách ưu tiên."
+                )
+              }
+            />
+          </HStack>
+        </Card>
+        {toolPrefs.length === 0 ? (
+          <Card padding={4}>
+            <EmptyState
+              title="Chưa có thống kê tool"
+              description="Khi AI gọi công cụ qua MCP, lượt dùng sẽ được tự động ghi nhận và ưu tiên khi tìm kiếm (mcp_search_tools)."
+            />
+          </Card>
+        ) : (
+          <Card padding={0}>
+            <List hasDividers edge="bleed">
+              {toolPrefs.map((tp) => (
+                <ListItem
+                  key={tp.toolName}
+                  label={`${tp.pinned ? "📌 " : ""}${tp.toolName}`}
+                  description={
+                    <Text type="supporting">
+                      {`${tp.server}${tp.groupId ? ` · nhóm ${tp.groupId}` : ""} · ${tp.useCount} lượt dùng`}
+                    </Text>
+                  }
+                  endContent={
+                    <Button
+                      label={tp.pinned ? "Bỏ ghim" : "Ghim"}
+                      size="sm"
+                      variant={tp.pinned ? "secondary" : "ghost"}
+                      isLoading={busy === `tool-pin-${tp.toolName}`}
+                      onClick={() =>
+                        act(`tool-pin-${tp.toolName}`, async () => {
+                          await apiPost(`/api/tool-prefs/${encodeURIComponent(tp.toolName)}/pin`, {
+                            pinned: !tp.pinned,
+                            server: tp.server,
+                            groupId: tp.groupId,
+                          });
+                          await loadServers();
+                        })
+                      }
+                    />
                   }
                 />
               ))}

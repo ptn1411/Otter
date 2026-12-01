@@ -8,6 +8,7 @@ export { handleConversationRoutes } from "./conversation-routes";
 export { handleActivityRoutes } from "./activity-routes";
 export { handleSkillsRoutes } from "./skills-routes";
 export { handleBookmarksRoutes } from "./bookmarks-routes";
+export { handleMemoryRoutes } from "./memory-routes";
 export { handleOAuthRoutes } from "./oauth-routes";
 export { handleCustomCommandsRoutes } from "./custom-commands-routes";
 export { handlePlanDashboardRoutes } from "./plan-dashboard-routes";

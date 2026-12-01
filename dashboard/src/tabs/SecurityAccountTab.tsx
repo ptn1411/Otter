@@ -16,7 +16,7 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { GoogleLogo } from "../components/Icons";
 import { useAuth, firebaseErrorMessage } from "../auth";
-import { apiGet, apiPost, fmtDate, type OAuthClientInfo } from "../api";
+import { apiGet, apiPost, fmtDate, type AccountSyncStatus, type OAuthClientInfo } from "../api";
 
 interface Props {
   oauthClients: OAuthClientInfo[] | null;
@@ -57,6 +57,7 @@ export default function SecurityAccountTab({ oauthClients, busy, act }: Props) {
   const [authBusy, setAuthBusy] = useState(false);
 
   const [cloudReady, setCloudReady] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<AccountSyncStatus | null>(null);
   const [devices, setDevices] = useState<CloudDevice[] | null>(null);
   const [audit, setAudit] = useState<AuditEvent[] | null>(null);
   const [passphrase, setPassphrase] = useState("");
@@ -66,13 +67,18 @@ export default function SecurityAccountTab({ oauthClients, busy, act }: Props) {
   const refreshCloud = useCallback(async () => {
     if (!user) {
       setCloudReady(false);
+      setSyncStatus(null);
       setDevices(null);
       setAudit(null);
       return;
     }
     try {
-      const st = await apiGet<{ ok: boolean; hasIdToken?: boolean }>("/api/account/status");
+      const [st, syncSt] = await Promise.all([
+        apiGet<{ ok: boolean; hasIdToken?: boolean }>("/api/account/status"),
+        apiGet<AccountSyncStatus & { ok?: boolean }>("/api/account/sync/status").catch(() => null),
+      ]);
       setCloudReady(Boolean(st.hasIdToken));
+      if (syncSt) setSyncStatus(syncSt);
       if (!st.hasIdToken) return;
       const [dev, aud] = await Promise.all([
         apiGet<{ devices: CloudDevice[] }>("/api/account/devices").catch(() => ({ devices: [] })),
@@ -87,6 +93,12 @@ export default function SecurityAccountTab({ oauthClients, busy, act }: Props) {
 
   useEffect(() => {
     void refreshCloud();
+  }, [refreshCloud]);
+
+  useEffect(() => {
+    const onSynced = () => void refreshCloud();
+    window.addEventListener("otter:account-synced", onSynced);
+    return () => window.removeEventListener("otter:account-synced", onSynced);
   }, [refreshCloud]);
 
   async function runAuth(fn: () => Promise<void>) {
@@ -306,6 +318,95 @@ export default function SecurityAccountTab({ oauthClients, busy, act }: Props) {
           </HStack>
           {cloudMsg && <Banner status="success" title={cloudMsg} />}
           {cloudErr && <Banner status="error" title={cloudErr} />}
+
+          {syncStatus?.pendingAccountSwitch && (
+            <Banner
+              status="warning"
+              title="Phát hiện đổi tài khoản Firebase trên máy này"
+              description={`Máy đang có dữ liệu của tài khoản trước (${syncStatus.pendingAccountSwitch.previousUid || "local"}). Chọn cách xử lý cho tài khoản mới (${syncStatus.pendingAccountSwitch.nextUid}) để tránh trộn nhầm trí nhớ AI:`}
+              endContent={
+                <HStack gap={2} wrap="wrap">
+                  <Button
+                    label="Dọn máy cũ & tải tài khoản mới"
+                    variant="primary"
+                    size="sm"
+                    isLoading={busy === "switch-replace"}
+                    onClick={() =>
+                      act("switch-replace", async () => {
+                        await runCloud(async () => {
+                          await apiPost("/api/account/sync", { strategy: "pull_replace" });
+                        }, "Đã dọn dữ liệu cũ và tải dữ liệu của tài khoản mới.");
+                      })
+                    }
+                  />
+                  <Button
+                    label="Gộp dữ liệu máy này vào tài khoản mới"
+                    variant="secondary"
+                    size="sm"
+                    isLoading={busy === "switch-merge"}
+                    onClick={() =>
+                      act("switch-merge", async () => {
+                        await runCloud(async () => {
+                          await apiPost("/api/account/sync", { strategy: "merge" });
+                        }, "Đã gộp dữ liệu máy này với tài khoản mới.");
+                      })
+                    }
+                  />
+                </HStack>
+              }
+            />
+          )}
+
+          <Card padding={5}>
+            <VStack gap={3}>
+              <HStack justify="between" align="center" wrap="wrap" gap={2}>
+                <Heading level={3}>Đồng bộ tự động (SQLite + Firestore)</Heading>
+                <HStack gap={2} wrap="wrap">
+                  <Badge
+                    variant={syncStatus?.firestoreMirrored ? "success" : "info"}
+                    label={syncStatus?.firestoreMirrored ? "SQLite + Firestore" : "SQLite Cloud"}
+                  />
+                  {syncStatus?.lastSyncAt && (
+                    <Badge variant="neutral" label={`Sync cuối: ${fmtDate(syncStatus.lastSyncAt)}`} />
+                  )}
+                </HStack>
+              </HStack>
+              <Text type="supporting">
+                Tự động đồng bộ khi đăng nhập và khi thay đổi: Trí nhớ AI, Bookmarks, Skill Links, Tool Groups/Favorites và Câu lệnh Slash.
+              </Text>
+              {syncStatus && (
+                <HStack gap={2} wrap="wrap">
+                  <Badge variant="neutral" label={`${syncStatus.counts.memories} trí nhớ AI`} />
+                  <Badge variant="neutral" label={`${syncStatus.counts.bookmarks} bookmarks`} />
+                  <Badge
+                    variant={syncStatus.counts.missingSkills > 0 ? "warning" : "neutral"}
+                    label={`${syncStatus.counts.skillLinks} skill links${syncStatus.counts.missingSkills > 0 ? ` (${syncStatus.counts.missingSkills} chưa cài)` : ""}`}
+                  />
+                  <Badge variant="neutral" label={`${syncStatus.counts.commands} lệnh slash`} />
+                  <Badge variant="neutral" label={`${syncStatus.counts.toolPrefs} tool prefs`} />
+                </HStack>
+              )}
+              {syncStatus?.lastError && (
+                <Banner status="error" title="Lỗi đồng bộ gần nhất" description={syncStatus.lastError} />
+              )}
+              <HStack gap={2} wrap="wrap">
+                <Button
+                  label="Đồng bộ ngay"
+                  variant="primary"
+                  size="sm"
+                  isDisabled={!cloudReady}
+                  isLoading={busy === "cloud-sync-all"}
+                  onClick={() =>
+                    act("cloud-sync-all", async () => {
+                      await runCloud(async () => {
+                        await apiPost("/api/account/sync");
+                      }, "Đã đồng bộ xong toàn bộ dữ liệu với server & Firestore.");
+                    })
+                  }
+                />
+              </HStack>
+            </VStack>
+          </Card>
 
           <Grid columns={{ minWidth: 280, max: 3 }} gap={4} align="start">
             <Card padding={5}>

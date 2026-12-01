@@ -46,6 +46,131 @@ type CliRun = {
 
 const recoveryInFlight = new Map<number, Promise<boolean>>();
 
+export function getCbmInstallDir(): string {
+  if (process.env.OTTER_BIN_DIR?.trim()) return process.env.OTTER_BIN_DIR.trim();
+  if (process.platform === "win32" && process.env.LOCALAPPDATA) {
+    return path.join(process.env.LOCALAPPDATA, "Otter", "bin");
+  }
+  return path.join(os.homedir(), ".otter", "bin");
+}
+
+async function findFileInTree(dir: string, targetName: string, depth = 0): Promise<string | null> {
+  if (depth > 3) return null;
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isFile() && entry.name.toLowerCase() === targetName.toLowerCase()) {
+      return full;
+    }
+    if (entry.isDirectory()) {
+      const nested = await findFileInTree(full, targetName, depth + 1);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+let cbmDownloadInFlight: Promise<string | null> | null = null;
+
+async function downloadCbmFromGitHub(exeName: string): Promise<string | null> {
+  if (cbmDownloadInFlight) return cbmDownloadInFlight;
+
+  const run = (async (): Promise<string | null> => {
+    const isWin = process.platform === "win32";
+    const isMac = process.platform === "darwin";
+    const osName = isWin ? "windows" : isMac ? "darwin" : "linux";
+    const arch = process.arch === "arm64" ? "arm64" : "amd64";
+    const assetPattern = `${osName}-${arch}`;
+    const installDir = getCbmInstallDir();
+    const destPath = path.join(installDir, exeName);
+
+    try {
+      await fs.mkdir(installDir, { recursive: true });
+      console.log(`[*] Fetching latest codebase-memory-mcp release from GitHub...`);
+      const releaseRes = await fetch("https://api.github.com/repos/DeusData/codebase-memory-mcp/releases/latest", {
+        headers: { "User-Agent": "otter-cbm-setup" },
+      });
+      if (!releaseRes.ok) throw new Error(`GitHub API returned status ${releaseRes.status}`);
+      const releaseData: any = await releaseRes.json();
+
+      const extractable = (a: any) =>
+        typeof a.name === "string" &&
+        a.name.includes(assetPattern) &&
+        !a.name.includes(".mcpb") &&
+        !a.name.includes(".bundle") &&
+        !a.name.includes("-ui-") &&
+        (isWin ? a.name.endsWith(".zip") : a.name.endsWith(".tar.gz"));
+      const asset = releaseData.assets?.find(extractable)
+        ?? releaseData.assets?.find((a: any) => a.name?.includes(assetPattern));
+      if (!asset?.browser_download_url) {
+        throw new Error(`No matching release asset for ${assetPattern}`);
+      }
+
+      console.log(`[*] Downloading ${asset.name} from GitHub...`);
+      const downloadRes = await fetch(asset.browser_download_url);
+      if (!downloadRes.ok) throw new Error(`Failed to download ${asset.browser_download_url}`);
+      const tempArchive = path.join(installDir, asset.name);
+      await fs.writeFile(tempArchive, Buffer.from(await downloadRes.arrayBuffer()));
+
+      try {
+        if (asset.name.endsWith(".zip")) {
+          if (isWin) {
+            const exitCode = await Bun.spawn([
+              "powershell",
+              "-NoProfile",
+              "-Command",
+              `Expand-Archive -Path '${tempArchive.replace(/'/g, "''")}' -DestinationPath '${installDir.replace(/'/g, "''")}' -Force`,
+            ], { stdout: "ignore", stderr: "pipe" }).exited;
+            if (exitCode !== 0) throw new Error(`Expand-Archive exited with ${exitCode}`);
+          } else {
+            const exitCode = await Bun.spawn(["unzip", "-o", tempArchive, "-d", installDir], {
+              stdout: "ignore",
+              stderr: "pipe",
+            }).exited;
+            if (exitCode !== 0) throw new Error(`unzip exited with ${exitCode}`);
+          }
+        } else if (asset.name.endsWith(".tar.gz")) {
+          const exitCode = await Bun.spawn(["tar", "-xzf", tempArchive, "-C", installDir], {
+            stdout: "ignore",
+            stderr: "pipe",
+          }).exited;
+          if (exitCode !== 0) throw new Error(`tar exited with ${exitCode}`);
+        }
+      } finally {
+        await fs.unlink(tempArchive).catch(() => {});
+      }
+
+      const foundBin = await findFileInTree(installDir, exeName);
+      if (foundBin && path.resolve(foundBin) !== path.resolve(destPath)) {
+        await fs.copyFile(foundBin, destPath);
+      }
+      if (!isWin) {
+        await fs.chmod(destPath, 0o755).catch(() => {});
+      }
+      await fs.access(destPath);
+      console.log(`[Codebase Memory] Installed binary at: ${destPath}`);
+      return destPath;
+    } catch (err: any) {
+      console.warn(`[Codebase Memory] Auto-download failed: ${err.message}`);
+      return null;
+    }
+  })();
+
+  cbmDownloadInFlight = run;
+  try {
+    return await run;
+  } finally {
+    if (cbmDownloadInFlight === run) {
+      cbmDownloadInFlight = null;
+    }
+  }
+}
+
 export async function getCbmBinaryPath(): Promise<string> {
   if (cachedBinaryPath) return cachedBinaryPath;
 
@@ -53,9 +178,14 @@ export async function getCbmBinaryPath(): Promise<string> {
   const exeName = isWin ? "codebase-memory-mcp.exe" : "codebase-memory-mcp";
 
   const candidatePaths = [
+    process.env.CBM_BINARY_PATH || "",
+    isWin && process.env.LOCALAPPDATA
+      ? path.join(process.env.LOCALAPPDATA, "Otter", "bin", exeName)
+      : "",
+    path.join(os.homedir(), ".otter", "bin", exeName),
+    path.join(path.dirname(process.execPath), "bin", exeName),
     path.resolve("bin", exeName),
     path.join(__dirname, "..", "..", "bin", exeName),
-    process.env.CBM_BINARY_PATH || "",
     isWin && process.env.LOCALAPPDATA
       ? path.join(process.env.LOCALAPPDATA, "Programs", "codebase-memory-mcp", exeName)
       : "",
@@ -77,8 +207,22 @@ export async function getCbmBinaryPath(): Promise<string> {
     }
   }
 
-  cachedBinaryPath = exeName;
-  return cachedBinaryPath;
+  const onPath = Bun.which(exeName);
+  if (onPath) {
+    cachedBinaryPath = onPath;
+    console.log(`[Codebase Memory] Using binary on PATH: ${onPath}`);
+    return onPath;
+  }
+
+  if (process.env.NODE_ENV !== "test" && process.env.OTTER_NO_AUTO_INSTALL !== "1") {
+    const downloaded = await downloadCbmFromGitHub(exeName);
+    if (downloaded) {
+      cachedBinaryPath = downloaded;
+      return downloaded;
+    }
+  }
+
+  return exeName;
 }
 
 export function getLastActiveProject(): string {

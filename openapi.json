@@ -2623,6 +2623,153 @@
           }
         }
       }
+    },
+    "/api/activity/v1/memory/context": {
+      "get": {
+        "operationId": "memory_context",
+        "summary": "Nạp nhanh ngữ cảnh cá nhân đã đồng bộ (Trí nhớ AI, Skill Links, Tool, Lệnh)",
+        "responses": {
+          "200": {
+            "description": "Ngữ cảnh cá nhân của người dùng",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/activity/v1/memory/save": {
+      "post": {
+        "operationId": "memory_save",
+        "summary": "Lưu hoặc cập nhật một mục trí nhớ AI cá nhân",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string" },
+                  "title": { "type": "string" },
+                  "content": { "type": "string" },
+                  "category": { "type": "string", "enum": ["preference", "fact", "rule", "project", "note"] },
+                  "tags": { "type": "array", "items": { "type": "string" } },
+                  "pinned": { "type": "boolean" }
+                },
+                "required": ["title", "content"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Trí nhớ đã lưu",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/activity/v1/memory/search": {
+      "get": {
+        "operationId": "memory_search",
+        "summary": "Tìm kiếm trí nhớ AI theo từ khóa",
+        "parameters": [
+          { "name": "query", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "category", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 15 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách trí nhớ khớp từ khóa",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/activity/v1/memory/list": {
+      "get": {
+        "operationId": "memory_list",
+        "summary": "Liệt kê trí nhớ AI đã đồng bộ",
+        "parameters": [
+          { "name": "category", "in": "query", "schema": { "type": "string" } },
+          { "name": "pinnedOnly", "in": "query", "schema": { "type": "boolean" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 30 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách trí nhớ",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/activity/v1/memory/delete": {
+      "post": {
+        "operationId": "memory_delete",
+        "summary": "Xóa mềm một mục trí nhớ AI theo ID",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "id": { "type": "string" } },
+                "required": ["id"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Kết quả xóa",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/activity/v1/skill-links/save": {
+      "post": {
+        "operationId": "skill_link_save",
+        "summary": "Lưu hoặc ghim link skill hay dùng để đồng bộ",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "repo_url": { "type": "string" },
+                  "description": { "type": "string" },
+                  "tags": { "type": "array", "items": { "type": "string" } },
+                  "pinned": { "type": "boolean" }
+                },
+                "required": ["name", "repo_url"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Link skill đã lưu",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/activity/v1/skill-links/list": {
+      "get": {
+        "operationId": "skill_links_list",
+        "summary": "Liệt kê link skill đã đồng bộ & trạng thái cài đặt trên máy",
+        "parameters": [
+          { "name": "pinnedOnly", "in": "query", "schema": { "type": "boolean" } },
+          { "name": "missingOnly", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách skill links",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
     }
   }
 }

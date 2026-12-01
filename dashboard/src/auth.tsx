@@ -38,6 +38,7 @@ async function pushAccountSession(u: User | null) {
   try {
     const idToken = await u.getIdToken(/* forceRefresh */ false);
     await apiPost("/api/account/session", { idToken });
+    window.dispatchEvent(new CustomEvent("otter:account-synced"));
   } catch {}
   apiPost("/api/system/telemetry/user", {
     uid: u.uid,

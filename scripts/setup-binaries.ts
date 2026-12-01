@@ -12,8 +12,33 @@ const isMac = process.platform === "darwin";
 const isLinux = process.platform === "linux";
 const arch = process.arch === "arm64" ? "arm64" : "amd64";
 
-const binDir = path.resolve("bin");
+const binDir =
+  process.env.OTTER_BIN_DIR?.trim() ||
+  (isWin && process.env.LOCALAPPDATA
+    ? path.join(process.env.LOCALAPPDATA, "Otter", "bin")
+    : path.join(os.homedir(), ".otter", "bin"));
 await fs.mkdir(binDir, { recursive: true });
+
+async function findFileInTree(dir: string, targetName: string, depth = 0): Promise<string | null> {
+  if (depth > 3) return null;
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isFile() && entry.name.toLowerCase() === targetName.toLowerCase()) {
+      return full;
+    }
+    if (entry.isDirectory()) {
+      const nested = await findFileInTree(full, targetName, depth + 1);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
 
 const cbmName = isWin ? "codebase-memory-mcp.exe" : "codebase-memory-mcp";
 const cloudflaredName = isWin ? "cloudflared.exe" : "cloudflared";
@@ -34,7 +59,7 @@ try {
   cbmReady = true;
   console.log(`[+] codebase-memory-mcp: OK (${cbmPath})`);
 } catch {
-  console.log(`[-] codebase-memory-mcp missing in bin/`);
+  console.log(`[-] codebase-memory-mcp missing in ${binDir}`);
 }
 
 if (!cbmReady && process.env.SKIP_CBM !== "1") {
@@ -50,7 +75,7 @@ if (!cbmReady && process.env.SKIP_CBM !== "1") {
       console.log(`[*] Copying from system install: ${systemWinPath}`);
       await fs.copyFile(systemWinPath, cbmPath);
       copiedFromSystem = true;
-      console.log(`[+] Successfully copied codebase-memory-mcp to bin/`);
+      console.log(`[+] Successfully copied codebase-memory-mcp to ${binDir}`);
     } catch {}
   }
 
@@ -67,7 +92,7 @@ if (!cbmReady && process.env.SKIP_CBM !== "1") {
         // Ưu tiên file giải nén được (.tar.gz trên Unix, .zip trên Windows),
         // LOẠI .mcpb/.bundle và bản -ui-: bản .mcpb được API trả về trước
         // nhưng setup này không giải nén được nó, trước đây nó bị tải về
-        // rồi xóa mà vẫn in "Successfully installed" dù bin/ vẫn trống.
+        // rồi xóa mà vẫn in "Successfully installed" dù thư mục đích vẫn trống.
         const extractable = (a: any) =>
           a.name.includes(assetPattern) &&
           !a.name.includes(".mcpb") &&
@@ -80,23 +105,35 @@ if (!cbmReady && process.env.SKIP_CBM !== "1") {
         if (asset && asset.browser_download_url) {
           console.log(`[*] Downloading ${asset.name} from: ${asset.browser_download_url}`);
           const downloadRes = await fetch(asset.browser_download_url);
+          if (!downloadRes.ok) throw new Error(`HTTP ${downloadRes.status}`);
           const buffer = await downloadRes.arrayBuffer();
           const tempArchive = path.join(binDir, asset.name);
           await fs.writeFile(tempArchive, Buffer.from(buffer));
 
           console.log(`[*] Extracting ${asset.name}...`);
-          if (asset.name.endsWith(".zip")) {
-            // Unzip via powershell or tar
-            if (isWin) {
-              await Bun.spawn(["powershell", "-Command", `Expand-Archive -Path '${tempArchive}' -DestinationPath '${binDir}' -Force`]).exited;
+          try {
+            if (asset.name.endsWith(".zip")) {
+              if (isWin) {
+                const code = await Bun.spawn(["powershell", "-NoProfile", "-Command", `Expand-Archive -Path '${tempArchive.replace(/'/g, "''")}' -DestinationPath '${binDir.replace(/'/g, "''")}' -Force`]).exited;
+                if (code !== 0) throw new Error(`Expand-Archive exited with ${code}`);
+              }
+            } else if (asset.name.endsWith(".tar.gz")) {
+              const code = await Bun.spawn(["tar", "-xzf", tempArchive, "-C", binDir]).exited;
+              if (code !== 0) throw new Error(`tar exited with ${code}`);
             }
-          } else if (asset.name.endsWith(".tar.gz")) {
-            await Bun.spawn(["tar", "-xzf", tempArchive, "-C", binDir]).exited;
+          } finally {
+            await fs.unlink(tempArchive).catch(() => {});
           }
 
-          // Clean temp archive
-          await fs.unlink(tempArchive).catch(() => {});
-          console.log(`[+] Successfully installed codebase-memory-mcp to bin/`);
+          const found = await findFileInTree(binDir, cbmName);
+          if (found && path.resolve(found) !== path.resolve(cbmPath)) {
+            await fs.copyFile(found, cbmPath);
+          }
+          if (!isWin) {
+            await fs.chmod(cbmPath, 0o755).catch(() => {});
+          }
+          await fs.access(cbmPath);
+          console.log(`[+] Successfully installed codebase-memory-mcp to ${binDir}`);
         }
       }
     } catch (err: any) {
@@ -113,7 +150,7 @@ try {
   cloudflaredReady = true;
   console.log(`[+] cloudflared: OK (${cloudflaredPath})`);
 } catch {
-  console.log(`[-] cloudflared missing in bin/`);
+  console.log(`[-] cloudflared missing in ${binDir}`);
 }
 
 if (!cloudflaredReady && process.env.SKIP_CLOUDFLARED !== "1") {
@@ -125,7 +162,7 @@ if (!cloudflaredReady && process.env.SKIP_CLOUDFLARED !== "1") {
       console.log(`[*] Copying cloudflared from: ${systemAppPath}`);
       await fs.copyFile(systemAppPath, cloudflaredPath);
       copiedFromApp = true;
-      console.log(`[+] Successfully copied cloudflared to bin/`);
+      console.log(`[+] Successfully copied cloudflared to ${binDir}`);
     } catch {}
   }
 
@@ -134,7 +171,7 @@ if (!cloudflaredReady && process.env.SKIP_CLOUDFLARED !== "1") {
     try {
       let downloadUrl = "";
       if (isWin) {
-        downloadUrl = `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-${arch}.exe`;
+        downloadUrl = `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe`;
       } else if (isMac) {
         downloadUrl = `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-${arch}.tgz`;
       } else {
@@ -145,11 +182,22 @@ if (!cloudflaredReady && process.env.SKIP_CLOUDFLARED !== "1") {
       const res = await fetch(downloadUrl);
       if (res.ok) {
         const buffer = await res.arrayBuffer();
-        await fs.writeFile(cloudflaredPath, Buffer.from(buffer));
+        if (isMac) {
+          const tempTgz = path.join(binDir, `cloudflared-darwin-${arch}.tgz`);
+          await fs.writeFile(tempTgz, Buffer.from(buffer));
+          try {
+            const code = await Bun.spawn(["tar", "-xzf", tempTgz, "-C", binDir]).exited;
+            if (code !== 0) throw new Error(`tar exited with ${code}`);
+          } finally {
+            await fs.unlink(tempTgz).catch(() => {});
+          }
+        } else {
+          await fs.writeFile(cloudflaredPath, Buffer.from(buffer));
+        }
         if (!isWin) {
           await Bun.spawn(["chmod", "+x", cloudflaredPath]).exited;
         }
-        console.log(`[+] Successfully installed cloudflared to bin/`);
+        console.log(`[+] Successfully installed cloudflared to ${binDir}`);
       }
     } catch (err: any) {
       console.error(`[!] Could not auto-download cloudflared: ${err.message}`);

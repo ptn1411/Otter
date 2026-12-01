@@ -64,6 +64,14 @@ import {
   TOOL_GROUP_IDS,
 } from "../tool-groups";
 import { searchTools, getToolSchema } from "../tool-catalog";
+import {
+  buildMemoryContextSummary,
+  deleteMemory,
+  listMemories,
+  saveMemory,
+  searchMemories,
+} from "../ai-memory";
+import { listSkillLinks, upsertSkillLink } from "../skill-links";
 
 export async function handleMcpRoutes(req: Request, url: URL, handleMcpActivity: (event: any) => void): Promise<Response | null> {
   // 1. External MCP Tools Proxy (Custom GPT Actions & REST API)
@@ -460,6 +468,65 @@ export async function handleMcpRoutes(req: Request, url: URL, handleMcpActivity:
         } catch (err: any) {
           return errorResponse(err.message, 400);
         }
+      }
+
+      if (toolName === "memory_save") {
+        try {
+          const mem = saveMemory(getDatabase(), { ...body, source: body.source || "ai" });
+          return jsonResponse({ ok: true, memory: mem });
+        } catch (err: any) {
+          return errorResponse(err.message, 400);
+        }
+      }
+
+      if (toolName === "memory_search") {
+        const items = searchMemories(getDatabase(), String(body.query || ""), {
+          category: body.category,
+          limit: Number(body.limit || 15),
+        });
+        return jsonResponse({ ok: true, items, total: items.length });
+      }
+
+      if (toolName === "memory_list") {
+        const res = listMemories(getDatabase(), {
+          category: body.category,
+          pinnedOnly: Boolean(body.pinnedOnly),
+          limit: Number(body.limit || 30),
+        });
+        return jsonResponse({ ok: true, ...res });
+      }
+
+      if (toolName === "memory_delete") {
+        const ok = deleteMemory(getDatabase(), String(body.id || ""));
+        return jsonResponse({ ok });
+      }
+
+      if (toolName === "memory_context") {
+        const ctx = buildMemoryContextSummary(getDatabase());
+        return jsonResponse({ ok: true, ...ctx });
+      }
+
+      if (toolName === "skill_link_save") {
+        try {
+          const link = upsertSkillLink(getDatabase(), {
+            name: body.name,
+            repoUrl: body.repo_url || body.repoUrl || "",
+            description: body.description,
+            tags: body.tags,
+            pinned: body.pinned,
+          });
+          return jsonResponse({ ok: true, skillLink: link });
+        } catch (err: any) {
+          return errorResponse(err.message, 400);
+        }
+      }
+
+      if (toolName === "skill_links_list") {
+        const items = await listSkillLinks(getDatabase(), {
+          pinnedOnly: Boolean(body.pinnedOnly),
+          missingOnly: Boolean(body.missingOnly),
+        });
+        return jsonResponse({ ok: true, items, total: items.length });
       }
     }
 
@@ -866,6 +933,48 @@ export async function handleMcpRoutes(req: Request, url: URL, handleMcpActivity:
           qualifiedName: "otter_core_a2a_list_bots",
           title: "Danh sách Bot Persona",
           description: "Liệt kê danh sách các Bot Persona trong mạng lưới A2A, khả năng kỹ thuật và hiện diện."
+        },
+        {
+          name: "memory_save",
+          qualifiedName: "otter_core_memory_save",
+          title: "Lưu trí nhớ AI cá nhân",
+          description: "Lưu hoặc cập nhật trí nhớ AI (sở thích, quy tắc, ghi chú, ngữ cảnh dự án) để đồng bộ giữa các máy."
+        },
+        {
+          name: "memory_search",
+          qualifiedName: "otter_core_memory_search",
+          title: "Tìm kiếm trí nhớ AI",
+          description: "Tìm kiếm trí nhớ cá nhân của người dùng theo từ khóa hoặc phân loại."
+        },
+        {
+          name: "memory_list",
+          qualifiedName: "otter_core_memory_list",
+          title: "Liệt kê trí nhớ AI",
+          description: "Liệt kê danh sách trí nhớ cá nhân đã đồng bộ."
+        },
+        {
+          name: "memory_delete",
+          qualifiedName: "otter_core_memory_delete",
+          title: "Xóa trí nhớ AI",
+          description: "Xóa mềm một mục trí nhớ AI theo ID."
+        },
+        {
+          name: "memory_context",
+          qualifiedName: "otter_core_memory_context",
+          title: "Nạp nhanh ngữ cảnh cá nhân AI",
+          description: "Trả về tổng hợp trí nhớ AI ghim, skill hay dùng, tool ưu tiên, lệnh slash ghim và bookmarks."
+        },
+        {
+          name: "skill_link_save",
+          qualifiedName: "otter_core_skill_link_save",
+          title: "Lưu link skill hay dùng",
+          description: "Lưu hoặc ghim link GitHub repository của skill để đồng bộ giữa các máy."
+        },
+        {
+          name: "skill_links_list",
+          qualifiedName: "otter_core_skill_links_list",
+          title: "Danh sách skill links đồng bộ",
+          description: "Liệt kê các skill hay dùng & link repo đã đồng bộ kèm trạng thái đã cài hay chưa."
         },
         ...PHONE_TOOL_DEFS.map((t) => ({
           name: t.name,

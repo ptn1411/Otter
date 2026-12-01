@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Grid } from "@astryxdesign/core/Grid";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
@@ -11,6 +11,8 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { Switch } from "@astryxdesign/core/Switch";
 import { CodeBlock } from "@astryxdesign/core/CodeBlock";
 import { Spinner } from "@astryxdesign/core/Spinner";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Banner } from "@astryxdesign/core/Banner";
 import { PageHeader } from "../components/PageHeader";
 import {
   apiGet,
@@ -45,8 +47,17 @@ export default function OverviewTab({
   onNavigate,
 }: Props) {
   const [doctorResult, setDoctorResult] = useState<string | null>(null);
+  const [tvnSubdomain, setTvnSubdomain] = useState(() => tunnel?.tunnelvn?.subdomain || "");
+  useEffect(() => {
+    if (tunnel?.tunnelvn?.subdomain && !tvnSubdomain) {
+      setTvnSubdomain(tunnel.tunnelvn.subdomain);
+    }
+  }, [tunnel?.tunnelvn?.subdomain, tvnSubdomain]);
   const tunnelOrigin = tunnel?.url ? tunnel.url.replace(/\/+$/, "") : null;
   const endpointBase = tunnelOrigin || window.location.origin;
+  const activeProvider = tunnel?.provider || null;
+  const cfRunning = Boolean(tunnelOrigin && activeProvider !== "tunnelvn");
+  const tvnRunning = Boolean(tunnelOrigin && activeProvider === "tunnelvn");
 
   return (
     <VStack gap={6}>
@@ -229,17 +240,17 @@ export default function OverviewTab({
       {/* Kết nối từ xa */}
       <VStack gap={3}>
         <Heading level={2}>Kết nối từ xa</Heading>
-        <Grid columns={{ minWidth: 300, max: 2 }} gap={4}>
+        <Grid columns={{ minWidth: 300, max: 3 }} gap={4}>
           <Card padding={4}>
             <VStack gap={3}>
               <HStack justify="between" align="center" gap={2}>
                 <Text weight="semibold">Cloudflare Quick Tunnel</Text>
                 <Badge
-                  variant={tunnel?.status === "running" || tunnel?.url ? "success" : "neutral"}
-                  label={tunnel?.status === "running" || tunnel?.url ? "Đang chạy" : "Chưa bật"}
+                  variant={cfRunning ? "success" : "neutral"}
+                  label={cfRunning ? "Đang chạy" : "Chưa bật"}
                 />
               </HStack>
-              {tunnel?.url ? (
+              {cfRunning && tunnel?.url ? (
                 <>
                   <Text type="supporting">URL công khai tạm thời (đổi sau mỗi lần khởi động lại):</Text>
                   <CodeBlock code={tunnel.url} language="plaintext" hasLanguageLabel={false} />
@@ -275,19 +286,20 @@ export default function OverviewTab({
               ) : (
                 <>
                   <Text type="supporting">
-                    Tạo địa chỉ HTTPS tạm thời cho ChatGPT. Mọi truy cập ngoài mạng tin cậy đều yêu cầu OAuth/token.
+                    HTTPS tạm thời `*.trycloudflare.com`. Truy cập ngoài mạng tin cậy cần OAuth/token.
                   </Text>
                   <HStack>
                     <Button
                       label="Bật Quick Tunnel"
                       variant="primary"
                       size="sm"
-                      isLoading={busy === "tunnel-start"}
+                      isLoading={busy === "tunnel-start-cf"}
+                      isDisabled={Boolean(tunnelOrigin)}
                       onClick={() =>
                         act(
-                          "tunnel-start",
+                          "tunnel-start-cf",
                           async () => {
-                            await apiPost("/api/system/tunnel/start");
+                            await apiPost("/api/system/tunnel/start", { provider: "cloudflare" });
                           },
                           "Quick Tunnel đã sẵn sàng."
                         )
@@ -296,7 +308,176 @@ export default function OverviewTab({
                   </HStack>
                 </>
               )}
-              {tunnel?.error && <Text type="supporting">Lỗi gần nhất: {tunnel.error}</Text>}
+              {tunnel?.error && activeProvider !== "tunnelvn" && (
+                <Text type="supporting">Lỗi gần nhất: {tunnel.error}</Text>
+              )}
+            </VStack>
+          </Card>
+
+          <Card padding={4}>
+            <VStack gap={3}>
+              <HStack justify="between" align="center" gap={2} wrap="wrap">
+                <Text weight="semibold">TunnelVN (domain cố định)</Text>
+                <Badge
+                  variant={
+                    tvnRunning
+                      ? "success"
+                      : tunnel?.tunnelvn?.loggedIn
+                        ? "info"
+                        : tunnel?.tunnelvn?.available
+                          ? "warning"
+                          : "neutral"
+                  }
+                  label={
+                    tvnRunning
+                      ? "Đang chạy"
+                      : tunnel?.tunnelvn?.loggedIn
+                        ? tunnel.tunnelvn.email || "Đã đăng nhập"
+                        : tunnel?.tunnelvn?.available
+                          ? "Chưa login"
+                          : "Chưa cài CLI"
+                  }
+                />
+              </HStack>
+
+              <Banner
+                status="info"
+                title="Bắt buộc có tài khoản TunnelVN"
+                description="Domain cố định https://ten-cua-ban.tunnel.vn không dùng được ẩn danh. Đăng ký miễn phí → cài CLI → login trên máy chạy Otter."
+              />
+
+              <VStack gap={1.5}>
+                <Text weight="semibold">Hướng dẫn nhanh (1 lần)</Text>
+                <Text type="supporting">1. Tạo tài khoản: https://tunnel.vn/login</Text>
+                <Text type="supporting">
+                  2. Cài CLI Windows (PowerShell):{" "}
+                  {`irm https://get.tunnel.vn/win | iex`}
+                </Text>
+                <Text type="supporting">3. Trong terminal: `tunnelvn login` (làm theo Device Code)</Text>
+                <Text type="supporting">
+                  4. Chọn subdomain bên dưới → Bật TunnelVN → dùng URL MCP dạng https://ten-cua-ban.tunnel.vn/mcp
+                </Text>
+                <HStack gap={2} wrap="wrap">
+                  <Button
+                    label="Đăng ký / Đăng nhập web"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      window.open(tunnel?.tunnelvn?.registerUrl || "https://tunnel.vn/login", "_blank", "noopener")
+                    }
+                  />
+                  <Button
+                    label="Xem hướng dẫn đầy đủ"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      window.open(tunnel?.tunnelvn?.guideUrl || "https://tunnel.vn/huong-dan", "_blank", "noopener")
+                    }
+                  />
+                  <Button
+                    label="Cài CLI (win)"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      window.open(tunnel?.tunnelvn?.installWinUrl || "https://get.tunnel.vn/win", "_blank", "noopener")
+                    }
+                  />
+                </HStack>
+              </VStack>
+
+              {tvnRunning && tunnel?.url ? (
+                <>
+                  <Text type="supporting">
+                    Domain cố định (giữ được khi bật lại cùng subdomain). ChatGPT/Claude trỏ MCP vào:
+                  </Text>
+                  <CodeBlock code={tunnel.url} language="plaintext" hasLanguageLabel={false} />
+                  <CodeBlock
+                    code={tunnel.mcpUrl || `${tunnel.url}/mcp`}
+                    language="plaintext"
+                    hasLanguageLabel={false}
+                  />
+                  <HStack gap={2} wrap="wrap">
+                    <Button
+                      label="Mở Dashboard qua tunnel"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => window.open(`${tunnelOrigin}/dashboard`, "_blank", "noopener")}
+                    />
+                    <Button
+                      label="Sao chép MCP"
+                      size="sm"
+                      onClick={() => copyText(tunnel.mcpUrl || `${tunnel.url}/mcp`)}
+                    />
+                    <Button
+                      label="Dừng TunnelVN"
+                      variant="destructive"
+                      size="sm"
+                      isLoading={busy === "tunnel-stop"}
+                      onClick={() =>
+                        act(
+                          "tunnel-stop",
+                          async () => {
+                            await apiPost("/api/system/tunnel/stop");
+                          },
+                          "Đã dừng TunnelVN."
+                        )
+                      }
+                    />
+                  </HStack>
+                </>
+              ) : (
+                <>
+                  <TextInput
+                    label="Subdomain → https://<subdomain>.tunnel.vn"
+                    placeholder="otter-nha"
+                    value={tvnSubdomain}
+                    onChange={setTvnSubdomain}
+                    isRequired
+                  />
+                  {tvnSubdomain.trim() && (
+                    <Text type="supporting">
+                      URL sẽ là: https://{tvnSubdomain.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-")}.tunnel.vn
+                    </Text>
+                  )}
+                  <HStack gap={2} wrap="wrap">
+                    <Button
+                      label="Bật TunnelVN"
+                      variant="primary"
+                      size="sm"
+                      isDisabled={
+                        !tvnSubdomain.trim() ||
+                        Boolean(tunnelOrigin) ||
+                        !tunnel?.tunnelvn?.loggedIn
+                      }
+                      isLoading={busy === "tunnel-start-tvn"}
+                      onClick={() =>
+                        act(
+                          "tunnel-start-tvn",
+                          async () => {
+                            await apiPost("/api/system/tunnel/start", {
+                              provider: "tunnelvn",
+                              subdomain: tvnSubdomain.trim(),
+                              backend: "auto",
+                            });
+                          },
+                          "TunnelVN đã sẵn sàng."
+                        )
+                      }
+                    />
+                  </HStack>
+                  {!tunnel?.tunnelvn?.available && (
+                    <Text type="supporting">Chưa thấy `tunnelvn.exe` — hãy cài CLI rồi tải lại trang.</Text>
+                  )}
+                  {tunnel?.tunnelvn?.available && !tunnel?.tunnelvn?.loggedIn && (
+                    <Text type="supporting">
+                      CLI đã có nhưng chưa login. Chạy `tunnelvn login` rồi nhấn làm mới Dashboard.
+                    </Text>
+                  )}
+                </>
+              )}
+              {tunnel?.error && activeProvider === "tunnelvn" && (
+                <Text type="supporting">Lỗi gần nhất: {tunnel.error}</Text>
+              )}
             </VStack>
           </Card>
 
@@ -344,7 +525,13 @@ export default function OverviewTab({
           <Heading level={2}>Điểm cuối kết nối</Heading>
           <Badge
             variant={tunnelOrigin ? "success" : "neutral"}
-            label={tunnelOrigin ? "Đang dùng domain Quick Tunnel" : "Cục bộ (chưa bật Tunnel)"}
+            label={
+              tvnRunning
+                ? "Đang dùng TunnelVN"
+                : cfRunning
+                  ? "Đang dùng Quick Tunnel"
+                  : "Cục bộ (chưa bật Tunnel)"
+            }
           />
         </HStack>
         <Card padding={0}>

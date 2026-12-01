@@ -7,6 +7,7 @@
  */
 import * as fsSync from "node:fs";
 import * as path from "node:path";
+import * as os from "node:os";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 
@@ -20,12 +21,31 @@ export interface AgentDesktopHealth {
 }
 
 /**
- * Locate the agent-desktop binary across platform PATH and npm global locations
+ * Locate the agent-desktop binary across Otter's standalone tools directory, npm global, and PATH
  */
 export function findAgentDesktopCommand(): string | null {
   const isWin = process.platform === "win32";
+  const binName = isWin ? "agent-desktop.exe" : "agent-desktop";
   const exts = isWin ? [".cmd", ".exe", ".bat", ""] : [""];
   const baseNames = ["agent-desktop"];
+  const nativeExeName = isWin
+    ? (process.arch === "arm64" ? "agent-desktop-win32-arm64.exe" : "agent-desktop-win32-x64.exe")
+    : null;
+
+  const standaloneCandidates = [
+    process.env.OTTER_AGENT_DESKTOP_DIR ? path.join(process.env.OTTER_AGENT_DESKTOP_DIR, binName) : "",
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Otter", "tools", "agent-desktop", binName) : "",
+    (!isWin || process.env.LOCALAPPDATA) ? path.join(os.homedir(), ".otter", "tools", "agent-desktop", binName) : "",
+    (process.env.LOCALAPPDATA || process.env.PATH) ? path.join(path.dirname(process.execPath), "tools", "agent-desktop", binName) : "",
+  ].filter(Boolean);
+
+  for (const cand of standaloneCandidates) {
+    try {
+      if (fsSync.existsSync(cand)) {
+        return cand;
+      }
+    } catch {}
+  }
 
   const pathDirs = (process.env.PATH || "").split(path.delimiter);
   if (isWin && process.env.APPDATA) {
@@ -34,6 +54,14 @@ export function findAgentDesktopCommand(): string | null {
 
   for (const dir of pathDirs) {
     if (!dir) continue;
+    if (nativeExeName) {
+      const nativeBin = path.join(dir, "node_modules", "agent-desktop", "bin", nativeExeName);
+      try {
+        if (fsSync.existsSync(nativeBin)) {
+          return nativeBin;
+        }
+      } catch {}
+    }
     for (const base of baseNames) {
       for (const ext of exts) {
         const full = path.join(dir, base + ext);
@@ -47,6 +75,80 @@ export function findAgentDesktopCommand(): string | null {
   }
 
   return null;
+}
+
+const SENDKEYS_MAP: Record<string, string> = {
+  return: "{ENTER}",
+  enter: "{ENTER}",
+  escape: "{ESC}",
+  esc: "{ESC}",
+  tab: "{TAB}",
+  backspace: "{BACKSPACE}",
+  delete: "{DELETE}",
+  del: "{DELETE}",
+  space: " ",
+  up: "{UP}",
+  down: "{DOWN}",
+  left: "{LEFT}",
+  right: "{RIGHT}",
+  home: "{HOME}",
+  end: "{END}",
+  pageup: "{PGUP}",
+  pagedown: "{PGDN}",
+  f1: "{F1}",
+  f2: "{F2}",
+  f3: "{F3}",
+  f4: "{F4}",
+  f5: "{F5}",
+  f6: "{F6}",
+  f7: "{F7}",
+  f8: "{F8}",
+  f9: "{F9}",
+  f10: "{F10}",
+  f11: "{F11}",
+  f12: "{F12}",
+};
+
+const SENDKEYS_MODIFIERS: Record<string, string> = {
+  ctrl: "^",
+  control: "^",
+  alt: "%",
+  option: "%",
+  shift: "+",
+};
+
+/**
+ * Translate an agent-desktop key combo (e.g. "return", "ctrl+c", "shift+tab")
+ * into Windows SendKeys.SendWait syntax. Returns null for unsupported combos.
+ */
+export function comboToSendKeys(combo: string): string | null {
+  if (typeof combo !== "string") return null;
+  const trimmed = combo.trim().toLowerCase();
+  if (!trimmed) return null;
+
+  const parts = trimmed.split("+").map((p) => p.trim());
+  if (parts.some((p) => !p)) return null;
+
+  const keyToken = parts[parts.length - 1];
+  const modTokens = parts.slice(0, -1);
+
+  let prefix = "";
+  for (const mod of modTokens) {
+    const mapped = SENDKEYS_MODIFIERS[mod];
+    if (!mapped) return null;
+    prefix += mapped;
+  }
+
+  let keyPart: string | undefined = SENDKEYS_MAP[keyToken];
+  if (!keyPart) {
+    if (/^[a-z0-9]$/.test(keyToken)) {
+      keyPart = keyToken;
+    } else {
+      return null;
+    }
+  }
+
+  return `${prefix}${keyPart}`;
 }
 
 const READ_ONLY_TOOLS = new Set([
@@ -82,13 +184,17 @@ export class AgentDesktopBridge {
 
   private registerProcessHandlers(): void {
     if (typeof process !== "undefined") {
-      const cleanup = () => {
+      process.on("beforeExit", () => {
         this.isShuttingDown = true;
-        this.stop().catch(() => {});
-      };
-      process.on("exit", cleanup);
-      process.on("SIGINT", cleanup);
-      process.on("SIGTERM", cleanup);
+        void this.stop().catch(() => {});
+      });
+      process.on("exit", () => {
+        this.isShuttingDown = true;
+        try {
+          (this.transport as any)?._process?.kill?.();
+        } catch {}
+        this.cleanupSession();
+      });
     }
   }
 
@@ -364,11 +470,17 @@ export class AgentDesktopBridge {
 
     // 2. Mutating operations: safe retry only where safe equivalent exists
     if (prefixedName === "adesktop_launch") {
-      const appName = args.app || args.name || "";
+      const appName = String(args.app || args.name || "").trim();
       if (appName) {
         try {
           const { executeCuaTool } = await import("./cua");
-          const launchRes = await executeCuaTool("launch_app", { app_name: appName });
+          const launchArgs =
+            /[\\/]/.test(appName) || /\.exe$/i.test(appName)
+              ? { path: appName }
+              : appName.includes("!")
+              ? { aumid: appName }
+              : { name: appName };
+          const launchRes = await executeCuaTool("launch_app", launchArgs);
           console.info(`[Desktop Backend: cua (fallback)] Served ${prefixedName} via CUA launch_app`);
           return {
             content: [{ type: "text", text: typeof launchRes === "object" ? JSON.stringify(launchRes, null, 2) : String(launchRes) }],
@@ -378,16 +490,20 @@ export class AgentDesktopBridge {
       }
     }
 
-    if (prefixedName === "adesktop_press" && args.key) {
-      try {
-        const { keyboardAction } = await import("./desktop");
-        const keyMsg = await keyboardAction(args.key);
-        console.info(`[Desktop Backend: desktop (fallback)] Served ${prefixedName} via desktop_keyboard_action`);
-        return {
-          content: [{ type: "text", text: keyMsg }],
-          _meta: { backend: "desktop_fallback", action: "keyboard_action" }
-        };
-      } catch {}
+    if (prefixedName === "adesktop_press") {
+      const combo = args.combo || args.key;
+      const sendKeys = combo ? comboToSendKeys(String(combo)) : null;
+      if (sendKeys) {
+        try {
+          const { keyboardAction } = await import("./desktop");
+          const keyMsg = await keyboardAction(sendKeys);
+          console.info(`[Desktop Backend: desktop (fallback)] Served ${prefixedName} via desktop_keyboard_action`);
+          return {
+            content: [{ type: "text", text: keyMsg }],
+            _meta: { backend: "desktop_fallback", action: "keyboard_action" }
+          };
+        } catch {}
+      }
     }
 
     // Otherwise: Return structured error naming the fallback tool to use

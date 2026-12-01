@@ -35,6 +35,8 @@ export default function SettingsTab({ busy, act }: Props) {
   const [fullAccess, setFullAccessState] = useState<boolean>(false);
   const [strictWorkspace, setStrictWorkspace] = useState<boolean>(false);
   const [autoTunnel, setAutoTunnel] = useState<boolean>(true);
+  const [tunnelProvider, setTunnelProvider] = useState<"cloudflare" | "tunnelvn">("cloudflare");
+  const [tunnelvnSubdomain, setTunnelvnSubdomain] = useState<string>("");
   const [apiKey, setApiKey] = useState<string>("");
 
   const [gpmApiPort, setGpmApiPort] = useState<string>("9495");
@@ -56,6 +58,8 @@ export default function SettingsTab({ busy, act }: Props) {
         setFullAccessState(Boolean(data.fullAccess));
         setStrictWorkspace(Boolean(data.strictWorkspace));
         setAutoTunnel(data.autoTunnel !== false);
+        setTunnelProvider(data.tunnelProvider === "tunnelvn" ? "tunnelvn" : "cloudflare");
+        setTunnelvnSubdomain(data.tunnelvnSubdomain || "");
         setApiKey(data.apiKey || "");
 
         setGpmApiPort(String(data.gpmApiPort || 9495));
@@ -86,6 +90,8 @@ export default function SettingsTab({ busy, act }: Props) {
           fullAccess,
           strictWorkspace,
           autoTunnel,
+          tunnelProvider,
+          tunnelvnSubdomain: tunnelvnSubdomain.trim(),
           apiKey: apiKey.trim(),
           gpmApiPort: Number(gpmApiPort) || 9495,
           antigravityBin: antigravityBin.trim(),
@@ -282,8 +288,10 @@ export default function SettingsTab({ busy, act }: Props) {
 
               <HStack justify="between" align="center" gap={3}>
                 <VStack gap={0.5}>
-                  <Text weight="medium">Tự động kết nối Cloudflare Tunnel</Text>
-                  <Text type="supporting">Mở cổng HTTPS công khai để ChatGPT Web và Mobile kết nối từ xa.</Text>
+                  <Text weight="medium">Tự động bật tunnel khi khởi động Otter</Text>
+                  <Text type="supporting">
+                    Bật HTTPS công khai theo nhà cung cấp bên dưới. TunnelVN cần tài khoản + `tunnelvn login`.
+                  </Text>
                 </VStack>
                 <Switch
                   label="Auto Tunnel"
@@ -292,6 +300,31 @@ export default function SettingsTab({ busy, act }: Props) {
                   onChange={setAutoTunnel}
                 />
               </HStack>
+
+              <VStack gap={1.5}>
+                <Text weight="medium">Nhà cung cấp tunnel (OTTER_TUNNEL_PROVIDER)</Text>
+                <SegmentedControl
+                  label="Tunnel provider"
+                  value={tunnelProvider}
+                  onChange={(v) => setTunnelProvider(v as "cloudflare" | "tunnelvn")}
+                >
+                  <SegmentedControlItem value="cloudflare" label="Cloudflare (tạm)" />
+                  <SegmentedControlItem value="tunnelvn" label="TunnelVN (cố định)" />
+                </SegmentedControl>
+                {tunnelProvider === "tunnelvn" && (
+                  <>
+                    <Text type="supporting">
+                      Domain dạng https://ten-cua-ban.tunnel.vn — bắt buộc tài khoản tại tunnel.vn.
+                    </Text>
+                    <TextInput
+                      label="Subdomain TunnelVN"
+                      value={tunnelvnSubdomain}
+                      onChange={setTunnelvnSubdomain}
+                      placeholder="otter-nha"
+                    />
+                  </>
+                )}
+              </VStack>
 
               <VStack gap={1}>
                 <Text weight="medium">Cổng GPM Login Local API (OTTER_GPM_PORT)</Text>

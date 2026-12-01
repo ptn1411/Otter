@@ -682,11 +682,74 @@ export function initDatabase(dbPath: string = getDefaultDatabasePath()): Databas
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_phone_devices_key ON phone_devices(device_key);
+
+    CREATE TABLE IF NOT EXISTS ai_memories (
+      id TEXT PRIMARY KEY,
+      category TEXT NOT NULL DEFAULT 'note',
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      tags TEXT NOT NULL DEFAULT '[]',
+      pinned INTEGER NOT NULL DEFAULT 0,
+      source TEXT NOT NULL DEFAULT 'manual',
+      owner_uid TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_memories_pinned_updated ON ai_memories(pinned DESC, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ai_memories_deleted ON ai_memories(deleted_at);
+
+    CREATE TABLE IF NOT EXISTS skill_links (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      repo_url TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      tags TEXT NOT NULL DEFAULT '[]',
+      pinned INTEGER NOT NULL DEFAULT 0,
+      use_count INTEGER NOT NULL DEFAULT 0,
+      last_used_at INTEGER,
+      owner_uid TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_skill_links_pinned_use ON skill_links(pinned DESC, use_count DESC);
+
+    CREATE TABLE IF NOT EXISTS tool_usage_prefs (
+      tool_name TEXT PRIMARY KEY,
+      server TEXT NOT NULL DEFAULT 'otter_core',
+      group_id TEXT,
+      pinned INTEGER NOT NULL DEFAULT 0,
+      use_count INTEGER NOT NULL DEFAULT 0,
+      last_used_at INTEGER,
+      owner_uid TEXT,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_tool_usage_prefs_pinned_use ON tool_usage_prefs(pinned DESC, use_count DESC);
+
+    CREATE TABLE IF NOT EXISTS account_sync_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
   `);
+
+  ensureColumn(db, "bookmarks", "deleted_at", "INTEGER");
+  ensureColumn(db, "bookmarks", "owner_uid", "TEXT");
+  ensureColumn(db, "custom_commands", "deleted_at", "INTEGER");
+  ensureColumn(db, "custom_commands", "owner_uid", "TEXT");
 
   seedDefaultCustomCommands(db);
 
   return db;
+}
+
+function ensureColumn(db: Database, table: string, column: string, ddlType: string): void {
+  const cols = db.query(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddlType}`);
+  }
 }
 
 function seedDefaultCustomCommands(db: Database): void {
@@ -829,14 +892,7 @@ function seedDefaultCustomCommands(db: Database): void {
   const insertStmt = db.prepare(`
     INSERT INTO custom_commands (id, slash, icon, category, title, description, prompt_template, is_pinned, usage_count, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
-    ON CONFLICT(slash) DO UPDATE SET
-      icon = excluded.icon,
-      category = excluded.category,
-      title = excluded.title,
-      description = excluded.description,
-      prompt_template = excluded.prompt_template,
-      is_pinned = excluded.is_pinned,
-      updated_at = excluded.updated_at
+    ON CONFLICT(slash) DO NOTHING
   `);
 
   for (const cmd of defaults) {

@@ -25,6 +25,9 @@ export interface OtterSettings {
   fullAccess: boolean;
   strictWorkspace: boolean;
   autoTunnel: boolean;
+  /** cloudflare = Quick Tunnel tạm; tunnelvn = domain cố định *.tunnel.vn (cần TK). */
+  tunnelProvider: "cloudflare" | "tunnelvn";
+  tunnelvnSubdomain: string;
   apiKey: string;
 
   // Công cụ ngoài
@@ -61,6 +64,10 @@ function getDefaultSettings(): OtterSettings {
   const fullAccess = isFullAccessEnabled();
   const strictWorkspace = Boolean(process.env.OTTER_STRICT_WORKSPACE);
   const autoTunnel = process.env.NO_TUNNEL !== "1";
+  const tunnelProviderRaw = (process.env.OTTER_TUNNEL_PROVIDER || "").trim().toLowerCase();
+  const tunnelProvider: "cloudflare" | "tunnelvn" =
+    tunnelProviderRaw === "tunnelvn" || tunnelProviderRaw === "tvn" ? "tunnelvn" : "cloudflare";
+  const tunnelvnSubdomain = (process.env.OTTER_TUNNELVN_SUBDOMAIN || "").trim();
   const apiKey = (process.env.OTTER_API_KEY || "").trim();
 
   const gpmApiPort = parseInt(process.env.OTTER_GPM_PORT || "9495", 10) || 9495;
@@ -82,6 +89,8 @@ function getDefaultSettings(): OtterSettings {
     fullAccess,
     strictWorkspace,
     autoTunnel,
+    tunnelProvider,
+    tunnelvnSubdomain,
     apiKey,
     gpmApiPort,
     antigravityBin,
@@ -126,6 +135,18 @@ function applySettingsToEnvironment(settings: OtterSettings): void {
     process.env.NO_TUNNEL = "1";
   } else {
     delete process.env.NO_TUNNEL;
+  }
+
+  if (settings.tunnelProvider === "tunnelvn") {
+    process.env.OTTER_TUNNEL_PROVIDER = "tunnelvn";
+  } else {
+    process.env.OTTER_TUNNEL_PROVIDER = "cloudflare";
+  }
+
+  if (settings.tunnelvnSubdomain?.trim()) {
+    process.env.OTTER_TUNNELVN_SUBDOMAIN = settings.tunnelvnSubdomain.trim();
+  } else {
+    delete process.env.OTTER_TUNNELVN_SUBDOMAIN;
   }
 
   if (settings.apiKey) {

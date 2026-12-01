@@ -43,6 +43,7 @@ const SettingsTab = lazy(() => import("./tabs/SettingsTab"));
 const UpdatesTab = lazy(() => import("./tabs/UpdatesTab"));
 const ToolsTab = lazy(() => import("./tabs/ToolsTab"));
 const CommandsTab = lazy(() => import("./tabs/CommandsTab"));
+const MemorySkillsTab = lazy(() => import("./tabs/MemorySkillsTab"));
 const BrowserTab = lazy(() => import("./tabs/BrowserTab"));
 const PhoneCloudTab = lazy(() => import("./tabs/PhoneCloudTab"));
 const GpmStudioTab = lazy(() => import("./tabs/GpmStudioTab"));
@@ -60,6 +61,7 @@ type SectionKey =
   | "updates"
   | "tools"
   | "commands"
+  | "memory"
   | "browser"
   | "phone"
   | "gpm"
@@ -146,9 +148,12 @@ export default function App({
     const id = setInterval(() => {
       if (!document.hidden) void load();
     }, 15000);
+    const onSynced = () => void load();
+    window.addEventListener("otter:account-synced", onSynced);
     return () => {
       clearTimeout(boot);
       clearInterval(id);
+      window.removeEventListener("otter:account-synced", onSynced);
     };
   }, [load]);
 
@@ -302,6 +307,12 @@ export default function App({
           icon={TerminalIcon}
           isSelected={view === "commands"}
           onClick={() => selectView("commands")}
+        />
+        <SideNavItem
+          label="Trí nhớ & Skills"
+          icon={CpuIcon}
+          isSelected={view === "memory"}
+          onClick={() => selectView("memory")}
         />
       </SideNavSection>
 
@@ -500,6 +511,7 @@ export default function App({
               />
             )}
             {view === "commands" && <CommandsTab busy={busy} act={act} />}
+            {view === "memory" && <MemorySkillsTab busy={busy} act={act} />}
             {view === "browser" && <BrowserTab busy={busy} act={act} />}
             {view === "phone" && (
               <PhoneCloudTab health={health} tunnel={tunnel} busy={busy} act={act} />

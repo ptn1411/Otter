@@ -1,3 +1,4 @@
+import * as os from "node:os";
 import { describe, it, expect, beforeEach, afterEach, afterAll } from "bun:test";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
@@ -10,8 +11,10 @@ import {
 import {
   AgentDesktopBridge,
   findAgentDesktopCommand,
+  comboToSendKeys,
   agentDesktopBridge
 } from "../src/daemon/agent-desktop";
+import { listWindows } from "../src/daemon/desktop";
 import { registerAgentDesktopTools } from "../src/daemon/tools/agent-desktop-tools";
 import { captureToolRegistrations, applyGroupState, trackMcpInstance } from "../src/daemon/tool-groups";
 
@@ -90,12 +93,14 @@ describe("Agent-Desktop Bridge Lifecycle & Health", () => {
 
   it("provides clear installation instructions when binary is not found", async () => {
     const mockBridge = new AgentDesktopBridge();
-    // Temporarily point PATH to empty to simulate missing binary
+    // Temporarily clear PATH, APPDATA, and LOCALAPPDATA to simulate missing binary
     const originalPath = process.env.PATH;
     const originalAppData = process.env.APPDATA;
+    const originalLocalAppData = process.env.LOCALAPPDATA;
     try {
       process.env.PATH = "";
       delete process.env.APPDATA;
+      delete process.env.LOCALAPPDATA;
 
       let caughtError: Error | null = null;
       try {
@@ -109,6 +114,7 @@ describe("Agent-Desktop Bridge Lifecycle & Health", () => {
     } finally {
       process.env.PATH = originalPath;
       if (originalAppData) process.env.APPDATA = originalAppData;
+      if (originalLocalAppData) process.env.LOCALAPPDATA = originalLocalAppData;
       await mockBridge.stop();
     }
   });
@@ -124,14 +130,35 @@ describe("Priority & Fallback Policy", () => {
   }, 15000);
 
   it("does not silently perform unintended mutations on policy denied ref click", async () => {
-    // Passing an invalid or non-existent ref
-    const res = await agentDesktopBridge.callTool("adesktop_click", { ref: "@s0000000:e9999" });
+    // Passing an invalid or non-existent ref_id
+    const res = await agentDesktopBridge.callTool("adesktop_click", { ref_id: "@s0000000:e9999" });
     expect(res).toBeDefined();
 
     // If it failed or triggered fallback, verify structured guidance
     if (res.isError) {
       const text = res.content?.[0]?.text || "";
       expect(text).toContain("fallback");
+    }
+  }, 15000);
+
+  it("translates agent-desktop combos into Windows SendKeys syntax and rejects unsupported ones", () => {
+    expect(comboToSendKeys("return")).toBe("{ENTER}");
+    expect(comboToSendKeys("ctrl+c")).toBe("^c");
+    expect(comboToSendKeys("shift+tab")).toBe("+{TAB}");
+    expect(comboToSendKeys("escape")).toBe("{ESC}");
+    expect(comboToSendKeys("cmd+c")).toBeNull();
+    expect(comboToSendKeys("unknown_key_xyz")).toBeNull();
+  });
+
+  it("lists windows via inline PowerShell even when CWD is outside the repo", async () => {
+    const prevCwd = process.cwd();
+    process.chdir(os.tmpdir());
+    try {
+      const windows = await listWindows();
+      expect(Array.isArray(windows)).toBe(true);
+      expect(windows.length).toBeGreaterThan(0);
+    } finally {
+      process.chdir(prevCwd);
     }
   }, 15000);
 });

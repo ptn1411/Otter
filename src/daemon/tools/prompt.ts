@@ -144,7 +144,13 @@ Dưới đây là cẩm nang phối hợp công cụ theo từng nhóm nhiệm v
       + Tương tác tự động bài viết: gọi 'fb_feed_engage_post' với post_key, reaction ('like' / 'love'), và category ('travel' / 'shop' / 'general') hoặc custom_comment. Có debounce chống spam cùng một bài viết.
     - Đọc thông báo & Trả lời bình luận:
       + Đọc danh sách thông báo Facebook: gọi 'fb_notifications_read' (limit mặc định 5 hoặc 10).
-      + Mở thông báo và trả lời bình luận: gọi 'fb_notification_open_and_reply' với notification_index và reply_text phù hợp ngữ cảnh.`
+      + Mở thông báo và trả lời bình luận: gọi 'fb_notification_open_and_reply' với notification_index và reply_text phù hợp ngữ cảnh.
+
+17. TRÍ NHỚ AI & SKILL LINKS ĐỒNG BỘ (ACCOUNT CLOUD):
+    - Đầu phiên làm việc hoặc khi cần nhớ sở thích/quy tắc/ngữ cảnh dự án của người dùng: gọi 'memory_context' để nạp nhanh trí nhớ ghim, skill hay dùng, tool ưu tiên và lệnh slash ghim.
+    - Lưu thông tin quan trọng lâu dài cho người dùng: gọi 'memory_save' (category: preference | fact | rule | project | note, pinned=true nếu cần luôn nhớ).
+    - Tìm kiếm / liệt kê / xóa trí nhớ: gọi 'memory_search', 'memory_list', 'memory_delete'.
+    - Quản lý link skill hay dùng giữa các máy: gọi 'skill_links_list' (lọc missingOnly=true để biết skill nào chưa cài trên máy hiện tại), 'skill_link_save', hoặc 'skills_install' (tự động lưu link repo vào kho đồng bộ).`
         }
       }]
     });

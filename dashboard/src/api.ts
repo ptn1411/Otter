@@ -60,6 +60,8 @@ export async function api<T = any>(path: string, init?: RequestInit): Promise<T>
 export const apiGet = <T = any>(path: string) => api<T>(path);
 export const apiPost = <T = any>(path: string, body?: unknown) =>
   api<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+export const apiPatch = <T = any>(path: string, body?: unknown) =>
+  api<T>(path, { method: "PATCH", body: body === undefined ? undefined : JSON.stringify(body) });
 export const apiDelete = <T = any>(path: string) => api<T>(path, { method: "DELETE" });
 
 export function fmtTokens(n: number): string {
@@ -105,10 +107,28 @@ export interface HealthInfo {
 
 export interface TunnelInfo {
   status: string;
+  provider?: "cloudflare" | "tunnelvn" | string | null;
   url: string | null;
   mcpUrl: string | null;
   sseUrl: string | null;
   error: string | null;
+  tunnelvn?: {
+    available?: boolean;
+    binary?: string | null;
+    loggedIn?: boolean;
+    email?: string | null;
+    subdomain?: string | null;
+    backend?: string;
+    region?: string | null;
+    guideUrl?: string;
+    registerUrl?: string;
+    installWinUrl?: string;
+    installShUrl?: string;
+  };
+  cloudflare?: {
+    available?: boolean;
+    binary?: string | null;
+  };
 }
 
 export interface LicenseInfo {
@@ -201,6 +221,8 @@ export interface OtterSettings {
   fullAccess: boolean;
   strictWorkspace: boolean;
   autoTunnel: boolean;
+  tunnelProvider?: "cloudflare" | "tunnelvn";
+  tunnelvnSubdomain?: string;
   apiKey: string;
   gpmApiPort: number;
   antigravityBin: string;
@@ -403,4 +425,70 @@ export interface PhoneDeviceAdminItem {
   created_at: string;
   viewers: number;
   hasKeyframe: boolean;
+}
+
+export type AiMemoryCategory = "preference" | "fact" | "rule" | "project" | "note";
+
+export interface AiMemoryItem {
+  id: string;
+  category: AiMemoryCategory;
+  title: string;
+  content: string;
+  tags: string[];
+  pinned: boolean;
+  source: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface BookmarkItem {
+  id: string;
+  url: string;
+  title: string;
+  description: string;
+  tags: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SkillLinkItem {
+  id: string;
+  name: string;
+  repoUrl: string;
+  description: string;
+  tags: string[];
+  pinned: boolean;
+  useCount: number;
+  lastUsedAt: number | null;
+  installed?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ToolPrefItem {
+  toolName: string;
+  server: string;
+  groupId: string | null;
+  pinned: boolean;
+  useCount: number;
+  lastUsedAt: number | null;
+  updatedAt: number;
+}
+
+export interface AccountSyncStatus {
+  hasIdToken: boolean;
+  lastSyncAt: string | null;
+  lastSyncedUid: string | null;
+  lastError: string | null;
+  firestoreMirrored: boolean;
+  autoInstallSkills: boolean;
+  pendingAccountSwitch: { previousUid: string | null; nextUid: string } | null;
+  counts: {
+    memories: number;
+    bookmarks: number;
+    skillLinks: number;
+    missingSkills: number;
+    commands: number;
+    toolPrefs: number;
+  };
 }

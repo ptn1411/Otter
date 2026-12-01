@@ -39,6 +39,14 @@ import {
 } from "../tools/antigravity-cdp-tools";
 import { executePhoneTool } from "../tools/phone-tools";
 import {
+  buildMemoryContextSummary,
+  deleteMemory,
+  listMemories,
+  saveMemory,
+  searchMemories,
+} from "../ai-memory";
+import { listSkillLinks, upsertSkillLink } from "../skill-links";
+import {
   getToolGroupsState,
   setToolGroupsEnabled,
   applyToolGroupPreset,
@@ -1351,6 +1359,74 @@ export async function handleActivityRoutes(
     } catch (err: any) {
       return errorResponse(err.message, 500);
     }
+  }
+
+  // 13. AI Memory & Skill Links Sync API Routes
+  if (url.pathname === "/api/activity/v1/memory/context" && req.method === "GET") {
+    try {
+      return jsonResponse({ ok: true, ...buildMemoryContextSummary(getDatabase()) });
+    } catch (err: any) {
+      return errorResponse(err.message, 500);
+    }
+  }
+
+  if (url.pathname === "/api/activity/v1/memory/save" && req.method === "POST") {
+    try {
+      const body: any = await req.json();
+      const memory = saveMemory(getDatabase(), { ...body, source: body.source || "ai" });
+      return jsonResponse({ ok: true, memory });
+    } catch (err: any) {
+      return errorResponse(err.message, 400);
+    }
+  }
+
+  if (url.pathname === "/api/activity/v1/memory/search" && req.method === "GET") {
+    const q = url.searchParams.get("query") || url.searchParams.get("q") || "";
+    const category = url.searchParams.get("category") || undefined;
+    const limit = Number(url.searchParams.get("limit") || 15);
+    const items = searchMemories(getDatabase(), q, { category, limit });
+    return jsonResponse({ ok: true, items, total: items.length });
+  }
+
+  if (url.pathname === "/api/activity/v1/memory/list" && req.method === "GET") {
+    const category = url.searchParams.get("category") || undefined;
+    const pinnedOnly = url.searchParams.get("pinnedOnly") === "true";
+    const limit = Number(url.searchParams.get("limit") || 30);
+    const res = listMemories(getDatabase(), { category, pinnedOnly, limit });
+    return jsonResponse({ ok: true, ...res });
+  }
+
+  if (url.pathname === "/api/activity/v1/memory/delete" && req.method === "POST") {
+    try {
+      const body: any = await req.json();
+      const ok = deleteMemory(getDatabase(), String(body.id || ""));
+      return jsonResponse({ ok });
+    } catch (err: any) {
+      return errorResponse(err.message, 400);
+    }
+  }
+
+  if (url.pathname === "/api/activity/v1/skill-links/save" && req.method === "POST") {
+    try {
+      const body: any = await req.json();
+      const skillLink = upsertSkillLink(getDatabase(), {
+        name: body.name,
+        repoUrl: body.repo_url || body.repoUrl || "",
+        description: body.description,
+        tags: body.tags,
+        pinned: body.pinned,
+      });
+      return jsonResponse({ ok: true, skillLink });
+    } catch (err: any) {
+      return errorResponse(err.message, 400);
+    }
+  }
+
+  if (url.pathname === "/api/activity/v1/skill-links/list" && req.method === "GET") {
+    const pinnedOnly = url.searchParams.get("pinnedOnly") === "true";
+    const missingOnly = url.searchParams.get("missingOnly") === "true";
+    const items = await listSkillLinks(getDatabase(), { pinnedOnly, missingOnly });
+    return jsonResponse({ ok: true, items, total: items.length });
   }
 
   return null;

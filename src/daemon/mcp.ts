@@ -15,6 +15,7 @@ import {
   registerVpsTools,
   registerBrowserTools,
   registerBookmarkTools,
+  registerMemoryTools,
   registerExternalAndPromptTools,
   registerTaskBridgeTools,
   registerPlanTools,
@@ -95,9 +96,10 @@ export function createMcpServer(
   setGroup("browser");
   registerBrowserTools(mcp, onActivity);
 
-  // 7. Quản lý kho Bookmark & Tìm kiếm tri thức cá nhân
+  // 7. Quản lý kho Bookmark & Trí nhớ AI cá nhân
   setGroup("skills");
   registerBookmarkTools(mcp, onActivity);
+  registerMemoryTools(mcp, onActivity);
 
   // 8. Quản lý tập lệnh tùy chỉnh & phím tắt của người dùng (Custom Slash Commands & Pinning)
   setGroup("skills");

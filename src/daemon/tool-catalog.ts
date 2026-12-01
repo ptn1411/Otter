@@ -5,6 +5,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { getLiveToolCatalogSource } from "./tool-groups";
 import { getExternalServersState } from "./mcp-gateway";
+import { getDatabase } from "./db";
+import { getToolPrefBoostMap } from "./tool-prefs";
 
 export interface ToolCatalogEntry {
   name: string;
@@ -23,6 +25,8 @@ export interface ToolSearchHit {
   server: string;
   enabled: boolean;
   score: number;
+  pinned?: boolean;
+  useCount?: number;
 }
 
 function truncateDesc(text: string, max = 160): string {
@@ -147,7 +151,12 @@ function tokenize(query: string): string[] {
 }
 
 /** Điểm keyword đơn giản: tên nặng hơn description; khớp exact/prefix được thưởng. */
-export function scoreTool(entry: ToolCatalogEntry, query: string, tokens: string[]): number {
+export function scoreTool(
+  entry: ToolCatalogEntry,
+  query: string,
+  tokens: string[],
+  boostMap?: Map<string, { pinned: boolean; useCount: number }>
+): number {
   const name = entry.name.toLowerCase();
   const desc = entry.description.toLowerCase();
   const group = (entry.group || "").toLowerCase();
@@ -170,6 +179,14 @@ export function scoreTool(entry: ToolCatalogEntry, query: string, tokens: string
     if (server.includes(tok)) score += 4;
   }
 
+  if (score > 0 && boostMap) {
+    const pref = boostMap.get(entry.name);
+    if (pref) {
+      if (pref.pinned) score += 25;
+      if (pref.useCount > 0) score += Math.min(18, Math.log2(pref.useCount + 1) * 4);
+    }
+  }
+
   if (!entry.enabled) score *= 0.5;
   return score;
 }
@@ -177,7 +194,12 @@ export function scoreTool(entry: ToolCatalogEntry, query: string, tokens: string
 export function searchToolsInCatalog(
   catalog: ToolCatalogEntry[],
   query: string,
-  opts?: { limit?: number; group?: string; server?: string }
+  opts?: {
+    limit?: number;
+    group?: string;
+    server?: string;
+    boostMap?: Map<string, { pinned: boolean; useCount: number }>;
+  }
 ): ToolSearchHit[] {
   const limit = Math.min(Math.max(opts?.limit ?? 5, 1), 50);
   const tokens = tokenize(query);
@@ -193,8 +215,9 @@ export function searchToolsInCatalog(
 
   const hits: ToolSearchHit[] = [];
   for (const entry of pool) {
-    const score = scoreTool(entry, query, tokens);
+    const score = scoreTool(entry, query, tokens, opts?.boostMap);
     if (score <= 0) continue;
+    const pref = opts?.boostMap?.get(entry.name);
     hits.push({
       name: entry.name,
       description: truncateDesc(entry.description),
@@ -202,6 +225,8 @@ export function searchToolsInCatalog(
       server: entry.server,
       enabled: entry.enabled,
       score: Math.round(score * 100) / 100,
+      ...(pref?.pinned ? { pinned: true } : {}),
+      ...(pref?.useCount ? { useCount: pref.useCount } : {}),
     });
   }
   hits.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
@@ -210,12 +235,25 @@ export function searchToolsInCatalog(
 
 export async function searchTools(
   query: string,
-  opts?: { limit?: number; group?: string; server?: string; mcp?: McpServer; groupByToolName?: Map<string, string> }
+  opts?: {
+    limit?: number;
+    group?: string;
+    server?: string;
+    mcp?: McpServer;
+    groupByToolName?: Map<string, string>;
+    boostMap?: Map<string, { pinned: boolean; useCount: number }>;
+  }
 ): Promise<{ query: string; totalIndexed: number; results: ToolSearchHit[] }> {
   const catalog = opts?.mcp
     ? await buildCatalogFromMcp(opts.mcp, opts.groupByToolName ?? new Map())
     : await resolveToolCatalog();
-  const results = searchToolsInCatalog(catalog, query, opts);
+  let boostMap = opts?.boostMap;
+  if (!boostMap) {
+    try {
+      boostMap = getToolPrefBoostMap(getDatabase());
+    } catch {}
+  }
+  const results = searchToolsInCatalog(catalog, query, { ...opts, boostMap });
   return { query, totalIndexed: catalog.length, results };
 }
 

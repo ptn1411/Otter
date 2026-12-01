@@ -6,6 +6,7 @@ export { registerAgentDesktopTools } from "./agent-desktop-tools";
 export { registerVpsTools } from "./vps";
 export { registerBrowserTools } from "./browser";
 export { registerBookmarkTools } from "./bookmarks";
+export { registerMemoryTools } from "./memory-tools";
 export { registerExternalAndPromptTools } from "./prompt";
 export { registerTaskBridgeTools, dispatchBridgeTask, clearTaskQueue } from "./task-bridge";
 export { registerPlanTools } from "./plan-tools";

@@ -1,8 +1,13 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import * as fs from "node:fs/promises";
-import * as path from "node:path";
 import { getAllSkills, findSkillMarkdown } from "../skills-catalog";
+import { getDatabase } from "../db";
+import {
+  installSkillFromRepoUrl,
+  listSkillLinks,
+  recordSkillUsage,
+  upsertSkillLink,
+} from "../skill-links";
 
 export function registerSkillTools(mcp: McpServer, onActivity?: (event: any) => void): void {
   // Tool 14: Liệt kê danh mục các AI Skills có sẵn trong kho local & global
@@ -17,8 +22,8 @@ export function registerSkillTools(mcp: McpServer, onActivity?: (event: any) => 
 
         if (category) {
           const filter = category.toLowerCase();
-          list = list.filter(item => 
-            item.name.toLowerCase().includes(filter) || 
+          list = list.filter(item =>
+            item.name.toLowerCase().includes(filter) ||
             item.description.toLowerCase().includes(filter)
           );
         }
@@ -61,6 +66,10 @@ export function registerSkillTools(mcp: McpServer, onActivity?: (event: any) => 
           };
         }
 
+        try {
+          recordSkillUsage(getDatabase(), skill_name);
+        } catch {}
+
         onActivity?.({ type: "skill_action", action: "get", skill: skill_name });
 
         return {
@@ -86,8 +95,8 @@ export function registerSkillTools(mcp: McpServer, onActivity?: (event: any) => 
         const list = await getAllSkills();
         const q = query.toLowerCase();
 
-        const matches = list.filter(item => 
-          item.name.toLowerCase().includes(q) || 
+        const matches = list.filter(item =>
+          item.name.toLowerCase().includes(q) ||
           item.description.toLowerCase().includes(q)
         );
 
@@ -113,7 +122,7 @@ export function registerSkillTools(mcp: McpServer, onActivity?: (event: any) => 
     }
   );
 
-  // Tool 17: Tự động cài đặt và tích hợp một AI Skill mới từ GitHub Repository
+  // Tool 17: Tự động cài đặt và tích hợp một AI Skill mới từ GitHub Repository + lưu link đồng bộ
   mcp.tool(
     "skills_install",
     {
@@ -121,110 +130,100 @@ export function registerSkillTools(mcp: McpServer, onActivity?: (event: any) => 
       skill_name: z.string().optional().describe("Tên định danh tùy chỉnh của skill (mặc định lấy theo tên repo)")
     },
     async ({ repo_url, skill_name }) => {
-      // 1. Kiểm tra URL hợp lệ chống option injection và giao thức lạ
-      const trimmedUrl = repo_url.trim();
-      if (!/^https?:\/\/[a-zA-Z0-9_\-\.\/:]+(\.git)?$/i.test(trimmedUrl) && !/^git@[a-zA-Z0-9_\-\.]+:[a-zA-Z0-9_\-\.\/]+(\.git)?$/i.test(trimmedUrl)) {
-        return {
-          content: [{ type: "text", text: `Lỗi: URL repository không hợp lệ. Chỉ chấp nhận URL http(s):// hoặc git@: ${repo_url}` }],
-          isError: true
-        };
-      }
-
-      // 2. Khử khuẩn tên skill chống path traversal (chỉ cho phép ký tự an toàn)
-      const rawName = (skill_name || trimmedUrl.split("/").pop()?.replace(/\.git$/, "") || "custom-skill").trim();
-      const name = rawName.replace(/[^a-zA-Z0-9_\-]/g, "").toLowerCase() || "custom-skill";
-
-      const targetDir = path.resolve(".agents/skills", name);
-      const binTargetDir = path.resolve("bin/skills", name);
-      const tempDir = path.resolve(`temp-${name}-${Date.now()}`);
-
       try {
-        onActivity?.({ type: "skill_action", action: "install_start", skill: name, repo_url: trimmedUrl });
-
-        // 3. Clone shallow --depth 1 trực tiếp bằng Bun.spawn an toàn, tránh shell injection
-        const proc = Bun.spawn(["git", "clone", "--depth", "1", trimmedUrl, tempDir], {
-          stdout: "pipe",
-          stderr: "pipe"
-        });
-        const stderr = await new Response(proc.stderr).text();
-        const code = await proc.exited;
-        if (code !== 0) {
-          throw new Error(`Git clone thất bại: ${stderr.trim()}`);
-        }
-
-        // 2. Xóa sạch thư mục .git để không làm phình repo
-        await fs.rm(path.join(tempDir, ".git"), { recursive: true, force: true });
-
-        // 3. Sao chép vào .agents/skills và bin/skills
-        await fs.mkdir(path.dirname(targetDir), { recursive: true });
-        await fs.mkdir(path.dirname(binTargetDir), { recursive: true });
-        await fs.cp(tempDir, targetDir, { recursive: true, force: true });
-        await fs.cp(tempDir, binTargetDir, { recursive: true, force: true });
-        await fs.rm(tempDir, { recursive: true, force: true });
-
-        // 4. Trích xuất mô tả từ SKILL.md hoặc README.md
-        let description = `Skill ${name}`;
-        const skillMd = path.join(targetDir, "SKILL.md");
-        let hasScripts = false;
-        let hasReferences = false;
-
+        onActivity?.({ type: "skill_action", action: "install_start", skill: skill_name || repo_url, repo_url });
+        const installed = await installSkillFromRepoUrl(repo_url, skill_name);
         try {
-          const subItems = await fs.readdir(targetDir);
-          hasScripts = subItems.includes("scripts");
-          hasReferences = subItems.includes("references") || subItems.includes("resources");
+          upsertSkillLink(getDatabase(), {
+            name: installed.name,
+            repoUrl: installed.repoUrl,
+            description: installed.description,
+          });
         } catch {}
 
-        try {
-          const content = await fs.readFile(skillMd, "utf-8");
-          const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-          if (match) {
-            const descMatch = match[1].match(/description:\s*(?:>-\s*|>\s*|"?)(.*?)(?:\n\w|$)/s);
-            if (descMatch) {
-              description = descMatch[1].replace(/\r?\n\s*/g, " ").replace(/^["']|["']$/g, "").trim();
-            }
-          }
-        } catch {
-          try {
-            const readme = await fs.readFile(path.join(targetDir, "README.md"), "utf-8");
-            const firstLine = readme.split("\n").find(l => l.trim() && !l.startsWith("#"));
-            if (firstLine) description = firstLine.trim().slice(0, 200);
-          } catch {}
-        }
-
-        // 5. Cập nhật catalog.json
-        const catalogPath = path.resolve(".agents/skills/catalog.json");
-        const binCatalogPath = path.resolve("bin/skills/catalog.json");
-        let list: any[] = [];
-        try {
-          list = JSON.parse(await fs.readFile(catalogPath, "utf-8"));
-        } catch {}
-
-        list = list.filter(item => item.name !== name);
-        list.push({
-          name,
-          description,
-          path: `.agents/skills/${name}`,
-          skillMdPath: `.agents/skills/${name}/SKILL.md`,
-          hasScripts,
-          hasReferences
-        });
-
-        await fs.writeFile(catalogPath, JSON.stringify(list, null, 2), "utf-8");
-        await fs.writeFile(binCatalogPath, JSON.stringify(list, null, 2), "utf-8");
-
-        onActivity?.({ type: "skill_action", action: "install_done", skill: name });
+        onActivity?.({ type: "skill_action", action: "install_done", skill: installed.name });
 
         return {
           content: [{
             type: "text",
-            text: `[✔] Đã cài đặt thành công skill '${name}' từ ${repo_url}!\nĐã cập nhật catalog và sẵn sàng sử dụng ngay qua 'skills_get' hoặc 'skill show ${name}'.`
+            text: `[✔] Đã cài đặt thành công skill '${installed.name}' từ ${installed.repoUrl} và lưu link đồng bộ!\nSẵn sàng sử dụng ngay qua 'skills_get'.`
           }]
         };
       } catch (err: any) {
-        try { await fs.rm(tempDir, { recursive: true, force: true }); } catch {}
         return {
           content: [{ type: "text", text: `Lỗi cài đặt skill: ${err.message}` }],
           isError: true
+        };
+      }
+    }
+  );
+
+  // Tool 17b: Lưu hoặc ghim link skill hay dùng để đồng bộ sang các máy khác
+  mcp.tool(
+    "skill_link_save",
+    "Lưu hoặc ghim một link GitHub repository của skill để đồng bộ sang các máy khác khi đăng nhập.",
+    {
+      name: z.string().describe("Tên định danh skill (ví dụ: 'remotion-video-creator')"),
+      repo_url: z.string().describe("URL GitHub repository của skill"),
+      description: z.string().optional().describe("Mô tả ngắn gọn công dụng skill"),
+      tags: z.array(z.string()).optional().describe("Danh sách tag phân loại"),
+      pinned: z.boolean().optional().describe("Ghim skill này vào danh sách ưu tiên"),
+    },
+    async ({ name, repo_url, description, tags, pinned }) => {
+      try {
+        const link = upsertSkillLink(getDatabase(), {
+          name,
+          repoUrl: repo_url,
+          description,
+          tags,
+          pinned,
+        });
+        onActivity?.({ type: "skill_action", action: "link_save", skill: link.name });
+        return {
+          content: [{
+            type: "text",
+            text: `✅ Đã lưu link skill '${link.name}' (${link.repoUrl || "local"})${link.pinned ? " [📌 Đã ghim]" : ""}`,
+          }],
+        };
+      } catch (err: any) {
+        return {
+          content: [{ type: "text", text: `Lỗi lưu link skill: ${err.message}` }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  // Tool 17c: Xem danh sách link skill hay dùng & kiểm tra skill nào chưa cài trên máy này
+  mcp.tool(
+    "skill_links_list",
+    "Liệt kê danh sách các skill hay dùng & link repo đã đồng bộ từ Account Cloud, kèm trạng thái đã cài hay chưa trên máy này.",
+    {
+      pinnedOnly: z.boolean().optional().describe("Chỉ xem skill đã ghim"),
+      missingOnly: z.boolean().optional().describe("Chỉ xem skill chưa cài trên máy hiện tại"),
+    },
+    async ({ pinnedOnly, missingOnly }) => {
+      try {
+        const items = await listSkillLinks(getDatabase(), { pinnedOnly, missingOnly });
+        onActivity?.({ type: "skill_action", action: "links_list", count: items.length });
+        if (items.length === 0) {
+          return {
+            content: [{ type: "text", text: "Chưa có skill link nào phù hợp trong kho đồng bộ." }],
+          };
+        }
+        const formatted = items
+          .map(
+            (s) =>
+              `• ${s.pinned ? "📌 " : ""}**${s.name}** [${s.installed ? "Đã cài" : "Chưa cài"}] · dùng ${s.useCount} lần${s.repoUrl ? `\n  Repo: ${s.repoUrl}` : ""}${s.description ? `\n  Mô tả: ${s.description}` : ""}`
+          )
+          .join("\n\n");
+        return {
+          content: [{ type: "text", text: `🔗 Danh sách ${items.length} skill links:\n\n${formatted}` }],
+        };
+      } catch (err: any) {
+        return {
+          content: [{ type: "text", text: `Lỗi lấy danh sách skill links: ${err.message}` }],
+          isError: true,
         };
       }
     }

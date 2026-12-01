@@ -1,7 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { getOtterDir } from "./db";
+import { getDatabase, getOtterDir } from "./db";
+import { notifyDataChanged } from "./sync-hooks";
+import { recordToolUsage } from "./tool-prefs";
 
 /**
  * Bật/tắt nhóm MCP tools theo nhóm chức năng (code, fb, browser, vps...)
@@ -46,7 +48,7 @@ export const TOOL_GROUPS: ToolGroupDef[] = [
   { id: "social", nameVi: "MXH & Bot xã hội", nameEn: "Social & MXH Bot", descVi: "Bot kết nối MXH qua Socket.IO, đọc/ghi file trong MXH", descEn: "MXH Socket.IO bot client, MXH file read/write", toolCount: 8, estTokens: 518 },
   { id: "antigravity", nameVi: "Antigravity IDE", nameEn: "Antigravity IDE", descVi: "Điều khiển Antigravity qua Chrome DevTools Protocol", descEn: "Control Antigravity via Chrome DevTools Protocol", toolCount: 4, estTokens: 414 },
   { id: "muse", nameVi: "Cầu nối Muse", nameEn: "Muse Bridge", descVi: "Hỏi trợ lý Muse (agent-to-agent)", descEn: "Ask the Muse assistant (agent-to-agent)", toolCount: 1, estTokens: 86 },
-  { id: "skills", nameVi: "Kỹ năng & Tiện ích", nameEn: "Skills & Utilities", descVi: "Kho kỹ năng AI, bookmark, lệnh tùy chỉnh, quản lý MCP server ngoài", descEn: "AI skills catalog, bookmarks, custom commands, external MCP server management", toolCount: 14, estTokens: 958 },
+  { id: "skills", nameVi: "Kỹ năng, Trí nhớ & Tiện ích", nameEn: "Skills, Memory & Utilities", descVi: "Trí nhớ AI, kho kỹ năng & skill links, bookmark, lệnh tùy chỉnh, quản lý MCP server ngoài", descEn: "AI memory, skills & skill links, bookmarks, custom commands, external MCP server management", toolCount: 21, estTokens: 1380 },
   { id: "motion", nameVi: "Motion", nameEn: "Motion", descVi: "Đọc tài nguyên Motion (motion://)", descEn: "Read Motion resources (motion://)", toolCount: 1, estTokens: 56 },
   { id: "external", nameVi: "MCP server ngoài", nameEn: "External MCP Servers", descVi: "Tool nạp động từ các MCP server ngoài trong mcp_config.json", descEn: "Tools dynamically loaded from external MCP servers in mcp_config.json", toolCount: 0, estTokens: 0 },
 ];
@@ -76,6 +78,12 @@ export function resetToolGroupConfig(): void {
   disabledGroups = null;
 }
 
+export function reapplyGroupStateToLiveSessions(): void {
+  for (const inst of [...liveInstances]) {
+    applyGroupState(inst.handlesByGroup);
+  }
+}
+
 export function loadToolGroupConfig(): Set<string> {
   if (disabledGroups) return disabledGroups;
   disabledGroups = new Set();
@@ -99,6 +107,7 @@ function saveToolGroupConfig(): void {
       JSON.stringify({ disabledGroups: [...loadToolGroupConfig()] }, null, 2),
       "utf-8"
     );
+    notifyDataChanged("config.tool_groups");
   } catch (err) {
     console.warn("[ToolGroups] Không lưu được cấu hình:", err);
   }
@@ -138,7 +147,24 @@ export function captureToolRegistrations(mcp: McpServer): {
   const originalTool = (mcp as any).tool.bind(mcp);
   (mcp as any).tool = (...args: any[]) => {
     const toolName = typeof args[0] === "string" ? args[0] : "";
-    const registered = originalTool(...args);
+    const groupForTool = currentGroup;
+    const wrappedArgs = [...args];
+    const lastIdx = wrappedArgs.length - 1;
+    if (lastIdx >= 1 && typeof wrappedArgs[lastIdx] === "function" && toolName) {
+      const origHandler = wrappedArgs[lastIdx];
+      wrappedArgs[lastIdx] = (...cbArgs: any[]) => {
+        try {
+          recordToolUsage(
+            getDatabase(),
+            toolName,
+            groupForTool === "external" ? "external" : "otter_core",
+            groupForTool
+          );
+        } catch {}
+        return origHandler(...cbArgs);
+      };
+    }
+    const registered = originalTool(...wrappedArgs);
     const list = handlesByGroup.get(currentGroup) ?? [];
     list.push(registered as RegisteredToolHandle);
     handlesByGroup.set(currentGroup, list);

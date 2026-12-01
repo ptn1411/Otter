@@ -110,6 +110,7 @@ export async function findCuaDriverExe(): Promise<string | null> {
     path.join(process.cwd(), "tools", "cua", `cua-driver${ext}`),
     path.join(exeDir, "tools", "cua", `cua-driver${ext}`),
     process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Otter", "tools", "cua", `cua-driver${ext}`) : "",
+    path.join(os.homedir(), ".otter", "tools", "cua", `cua-driver${ext}`),
     path.resolve(`bin/cua/cua-driver${ext}`),
     process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Programs", "Cua", "cua-driver", "bin", `cua-driver${ext}`) : "",
     path.join(os.homedir(), ".cua-driver", "packages", "current", `cua-driver${ext}`),
@@ -368,16 +369,70 @@ export async function executeCuaTool(toolName: string, args: Record<string, any>
   const stdout = await new Response(proc.stdout).text();
   const stderr = await new Response(proc.stderr).text();
   const exitCode = await proc.exited;
+  const trimmedOut = stdout.trim();
+  const trimmedErr = stderr.trim();
 
-  if (exitCode !== 0 && (!stdout || stderr)) {
-    throw new Error(`Lỗi CUA (${exitCode}): ${stderr || stdout}`);
+  let parsed: any = undefined;
+  if (trimmedOut) {
+    try {
+      parsed = JSON.parse(trimmedOut);
+    } catch {}
   }
+
+  if (exitCode !== 0 || parsed?.status === "refused") {
+    const refusalMsg = parsed?.refusal
+      ? `${parsed.refusal.code || "refused"}: ${parsed.refusal.message || trimmedOut}${parsed.hint ? ` (${parsed.hint})` : ""}`
+      : parsed?.error?.message || parsed?.error || trimmedErr || trimmedOut || "Unknown CUA error";
+    throw new Error(`Lỗi CUA (${exitCode}): ${refusalMsg}`);
+  }
+
+  return parsed !== undefined ? parsed : (trimmedOut || "Success");
+}
+
+/**
+ * Parse CUA CLI `list-tools` output (supports JSON or plain-text `name: description` lines)
+ */
+export function parseCuaCliToolList(stdout: string): Array<{ name: string; description: string }> {
+  const trimmed = stdout.trim();
+  if (!trimmed) return [];
 
   try {
-    return JSON.parse(stdout);
-  } catch {
-    return stdout || "Success";
+    const parsed = JSON.parse(trimmed);
+    const list = Array.isArray(parsed) ? parsed : parsed?.tools;
+    if (Array.isArray(list)) return list;
+  } catch {}
+
+  const tools: Array<{ name: string; description: string }> = [];
+  for (const rawLine of trimmed.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    const match = line.match(/^([a-zA-Z0-9_-]+):\s*(.+)$/);
+    if (match) {
+      tools.push({ name: match[1], description: match[2].trim() });
+    }
   }
+  return tools;
+}
+
+async function findCuaSdkPath(fileName: string): Promise<string> {
+  const exeDir = path.dirname(process.execPath);
+  const candidates = [
+    path.resolve("tools/cua", fileName),
+    path.join(exeDir, "tools", "cua", fileName),
+    path.join(process.cwd(), "tools", "cua", fileName),
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Otter", "tools", "cua", fileName) : "",
+    path.join(os.homedir(), ".otter", "tools", "cua", fileName),
+    path.resolve("bin/cua", fileName),
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Programs", "Cua", "cua-driver", "bin", fileName) : "",
+    path.join(os.homedir(), ".cua-driver", "packages", "current", fileName)
+  ].filter(Boolean);
+
+  for (const c of candidates) {
+    try {
+      await fs.access(c);
+      return c;
+    } catch {}
+  }
+  return "";
 }
 
 /**
@@ -386,24 +441,20 @@ export async function executeCuaTool(toolName: string, args: Record<string, any>
 export async function getCuaToolList(): Promise<any[]> {
   const ext = process.platform === "darwin" ? "dylib" : (process.platform === "win32" ? "dll" : "so");
   const fileName = `cua_driver_sdk.${ext}`;
-  const exeDir = path.dirname(process.execPath);
-  const candidates = [
-    path.resolve("tools/cua", fileName),
-    path.join(exeDir, "tools", "cua", fileName),
-    path.join(process.cwd(), "tools", "cua", fileName),
-    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Otter", "tools", "cua", fileName) : "",
-    path.resolve("bin/cua", fileName),
-    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Programs", "Cua", "cua-driver", "bin", fileName) : "",
-    path.join(os.homedir(), ".cua-driver", "packages", "current", fileName)
-  ].filter(Boolean);
 
-  let dllPath = "";
-  for (const c of candidates) {
+  let dllPath = await findCuaSdkPath(fileName);
+  let driverExe = dllPath ? null : await findCuaDriverExe();
+
+  if (!dllPath && !driverExe && process.env.NODE_ENV !== "test" && process.env.OTTER_NO_AUTO_INSTALL !== "1") {
+    console.log("[CUA] Chưa tìm thấy cua-driver / SDK, đang tự động tải qua setupCua()...");
     try {
-      await fs.access(c);
-      dllPath = c;
-      break;
-    } catch {}
+      const { setupCua } = await import("../../tools/cua/setup-cua");
+      await setupCua();
+      dllPath = await findCuaSdkPath(fileName);
+      driverExe = await findCuaDriverExe();
+    } catch (err: any) {
+      console.warn(`[CUA] Tự động tải CUA thất bại: ${err.message}`);
+    }
   }
 
   if (dllPath) {
@@ -430,47 +481,63 @@ export async function getCuaToolList(): Promise<any[]> {
 
       const handleBuf = new BigUint64Array(1);
       const errorBuf = new Uint8Array(24);
-      const emptyOptions = Buffer.from("{}");
-
-      lib.symbols.cua_driver_create_v1(
-        ptr(emptyOptions),
-        BigInt(emptyOptions.length),
-        ptr(handleBuf),
-        ptr(errorBuf)
-      );
-
-      const handle = handleBuf[0];
       const toolsBuffer = new Uint8Array(24);
-      lib.symbols.cua_driver_list_tools_json_v1(handle, ptr(toolsBuffer), ptr(errorBuf));
+      const emptyOptions = Buffer.from("{}");
+      let created = false;
 
-      const view = new DataView(toolsBuffer.buffer, toolsBuffer.byteOffset, toolsBuffer.byteLength);
-      const dataPtr = view.getBigUint64(0, true);
-      const dataLen = Number(view.getBigUint64(8, true));
+      try {
+        const createStatus = lib.symbols.cua_driver_create_v1(
+          ptr(emptyOptions),
+          BigInt(emptyOptions.length),
+          ptr(handleBuf),
+          ptr(errorBuf)
+        );
 
-      const ab = toArrayBuffer(dataPtr, 0, dataLen);
-      const jsonStr = new TextDecoder().decode(ab);
-      const parsed = JSON.parse(jsonStr);
-
-      lib.symbols.cua_driver_buffer_free_v1(ptr(toolsBuffer));
-      lib.symbols.cua_driver_destroy_v1(ptr(handleBuf));
-
-      return Array.isArray(parsed) ? parsed : parsed.tools || [];
+        const handle = handleBuf[0];
+        if (createStatus === 0 && handle !== 0n) {
+          created = true;
+          const listStatus = lib.symbols.cua_driver_list_tools_json_v1(handle, ptr(toolsBuffer), ptr(errorBuf));
+          if (listStatus === 0) {
+            const view = new DataView(toolsBuffer.buffer, toolsBuffer.byteOffset, toolsBuffer.byteLength);
+            const dataPtr = view.getBigUint64(0, true);
+            const dataLen = Number(view.getBigUint64(8, true));
+            if (dataPtr !== 0n && dataLen > 0) {
+              const ab = toArrayBuffer(dataPtr, 0, dataLen);
+              const jsonStr = new TextDecoder().decode(ab);
+              const parsed = JSON.parse(jsonStr);
+              const list = Array.isArray(parsed) ? parsed : parsed.tools || [];
+              if (list.length > 0) {
+                return list;
+              }
+            }
+          }
+        }
+      } finally {
+        try { lib.symbols.cua_driver_buffer_free_v1(ptr(toolsBuffer)); } catch {}
+        try { lib.symbols.cua_driver_buffer_free_v1(ptr(errorBuf)); } catch {}
+        if (created) {
+          try { lib.symbols.cua_driver_destroy_v1(ptr(handleBuf)); } catch {}
+        }
+        try { lib.close(); } catch {}
+      }
     } catch {}
   }
 
   // Fallback to calling driver CLI if FFI fails
-  const driverExe = await findCuaDriverExe();
+  driverExe = driverExe || (await findCuaDriverExe());
   if (driverExe) {
     try {
       const { spawn } = await import("bun");
       const proc = spawn({
-        cmd: [driverExe, "list-tools", "--json"],
+        cmd: [driverExe, "list-tools"],
         stdout: "pipe",
         stderr: "pipe"
       });
       const stdout = await new Response(proc.stdout).text();
-      const parsed = JSON.parse(stdout);
-      return Array.isArray(parsed) ? parsed : parsed.tools || [];
+      const parsed = parseCuaCliToolList(stdout);
+      if (parsed.length > 0) {
+        return parsed;
+      }
     } catch {}
   }
 
@@ -485,11 +552,15 @@ if (typeof process !== "undefined") {
     }
   });
 
-  // Watch for permission mode changes and restart driver if running
+  // Watch for permission mode changes and restart driver only if already running
   onSettingsChange((updated, previous) => {
     if (updated.cuaPermissionMode !== previous.cuaPermissionMode) {
-      console.log(`[CUA] Permission mode changed from ${previous.cuaPermissionMode} to ${updated.cuaPermissionMode}. Restarting driver.`);
-      ensureCuaDriver(true).catch(() => {});
+      void isCuaDriverListening().then((listening) => {
+        if (listening) {
+          console.log(`[CUA] Permission mode changed from ${previous.cuaPermissionMode} to ${updated.cuaPermissionMode}. Restarting driver.`);
+          return ensureCuaDriver(true);
+        }
+      }).catch(() => {});
     }
   });
 }

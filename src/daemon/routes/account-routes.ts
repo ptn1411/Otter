@@ -6,6 +6,7 @@ import {
   ackUpdateSeen,
   clearDeviceRevokedFlag,
   flushAuditToCloud,
+  getAccountSyncStatus,
   getDeviceRevokedFlag,
   getLocalFirebaseIdToken,
   getUpdatesSeen,
@@ -17,9 +18,12 @@ import {
   pushEncryptedBackup,
   recordLocalAudit,
   revokeCloudDevice,
+  setAutoInstallSkills,
   setLocalFirebaseIdToken,
+  syncAllWithCloud,
   type CloudKind,
 } from "../account-cloud";
+import { getDatabase } from "../db";
 import { getTelemetryUser } from "../telemetry";
 
 export async function handleAccountRoutes(req: Request, url: URL): Promise<Response | null> {
@@ -32,6 +36,7 @@ export async function handleAccountRoutes(req: Request, url: URL): Promise<Respo
       if (body.clear) {
         setLocalFirebaseIdToken(null);
         clearDeviceRevokedFlag();
+        // Theo thiết kế: giữ nguyên dữ liệu làm việc trên máy khi đăng xuất
         return jsonResponse({ ok: true, cleared: true });
       }
       const idToken = String(body.idToken || body.id_token || "").trim();
@@ -39,7 +44,15 @@ export async function handleAccountRoutes(req: Request, url: URL): Promise<Respo
       setLocalFirebaseIdToken(idToken);
       clearDeviceRevokedFlag();
       recordLocalAudit("account.session.set", { hasToken: true });
-      return jsonResponse({ ok: true });
+
+      let sync: Awaited<ReturnType<typeof syncAllWithCloud>> | null = null;
+      if (body.sync !== false && process.env.OTTER_DISABLE_AUTO_SYNC !== "1") {
+        sync = await syncAllWithCloud({ trigger: "login", idToken }).catch((err: any) => ({
+          ok: false,
+          error: err?.message || "Sync lỗi",
+        }));
+      }
+      return jsonResponse({ ok: true, sync });
     } catch (err: any) {
       return errorResponse(err.message, 500);
     }
@@ -53,6 +66,43 @@ export async function handleAccountRoutes(req: Request, url: URL): Promise<Respo
       hasIdToken: Boolean(getLocalFirebaseIdToken()),
       revoked: getDeviceRevokedFlag(),
     });
+  }
+
+  if (url.pathname === "/api/account/sync/status" && req.method === "GET") {
+    try {
+      const status = await getAccountSyncStatus(getDatabase());
+      return jsonResponse({ ok: true, ...status });
+    } catch (err: any) {
+      return errorResponse(err.message, 500);
+    }
+  }
+
+  if (url.pathname === "/api/account/sync" && req.method === "POST") {
+    try {
+      const body: any = await req.json().catch(() => ({}));
+      const strategy =
+        body?.strategy === "merge" || body?.strategy === "pull_replace" ? body.strategy : undefined;
+      const result = await syncAllWithCloud({
+        strategy,
+        trigger: strategy ? `switch:${strategy}` : "manual",
+      });
+      return jsonResponse(result);
+    } catch (err: any) {
+      return errorResponse(err.message, 400);
+    }
+  }
+
+  if (url.pathname === "/api/account/sync/settings" && req.method === "POST") {
+    try {
+      const body: any = await req.json();
+      if (typeof body?.autoInstallSkills === "boolean") {
+        setAutoInstallSkills(getDatabase(), body.autoInstallSkills);
+      }
+      const status = await getAccountSyncStatus(getDatabase());
+      return jsonResponse({ ok: true, ...status });
+    } catch (err: any) {
+      return errorResponse(err.message, 400);
+    }
   }
 
   if (url.pathname === "/api/account/config/push" && req.method === "POST") {

@@ -17,16 +17,18 @@ import {
   appendUserAudit,
   ensureAccountCloudTables,
   extractBearerOrBodyToken,
-  getUserBlob,
+  getSyncBundleWithFallback,
+  getUserBlobWithFallback,
   ingestAuditBatch,
   isAccountBlobKind,
   isDeviceRevoked,
   listUserAudit,
-  listUserBlobs,
+  listUserBlobsWithFallback,
   listUserDevices,
   revokeUserDevice,
-  upsertUserBlob,
+  upsertUserBlobWithMirror,
   ACCOUNT_BLOB_KINDS,
+  SYNC_BUNDLE_KINDS,
 } from "./account-cloud";
 
 /** Người dùng gửi nhịp trong vòng 10 phút gần nhất được tính là đang online. */
@@ -781,10 +783,12 @@ export function startLicenseServer(
             );
           }
           const uid = verified.uid;
+          initFirebaseAdmin();
 
           if (url.pathname === "/api/account/blobs" && req.method === "GET") {
+            const blobs = await listUserBlobsWithFallback(db, uid);
             return Response.json(
-              { ok: true, kinds: ACCOUNT_BLOB_KINDS, blobs: listUserBlobs(db, uid) },
+              { ok: true, kinds: ACCOUNT_BLOB_KINDS, blobs },
               { headers: corsHeaders }
             );
           }
@@ -794,7 +798,7 @@ export function startLicenseServer(
             if (!isAccountBlobKind(kind)) {
               return Response.json({ ok: false, error: "kind không hợp lệ" }, { status: 400, headers: corsHeaders });
             }
-            const blob = getUserBlob(db, uid, kind);
+            const blob = await getUserBlobWithFallback(db, uid, kind);
             return Response.json({ ok: true, blob }, { headers: corsHeaders });
           }
 
@@ -807,13 +811,63 @@ export function startLicenseServer(
             if (payload.length > 2_000_000) {
               return Response.json({ ok: false, error: "payload quá lớn (max 2MB)" }, { status: 413, headers: corsHeaders });
             }
-            const saved = upsertUserBlob(db, uid, kind, payload, body.encrypted === true);
+            const saved = await upsertUserBlobWithMirror(db, uid, kind, payload, body.encrypted === true);
             appendUserAudit(db, {
               firebase_uid: uid,
               action: body.encrypted === true ? "cloud.backup.upsert" : "cloud.blob.upsert",
-              detail: kind,
+              detail: `${kind}${saved.firestoreMirrored ? " (+firestore)" : ""}`,
             });
             return Response.json({ ok: true, ...saved, kind }, { headers: corsHeaders });
+          }
+
+          if (url.pathname === "/api/account/sync/bundle" && req.method === "GET") {
+            const blobs = await getSyncBundleWithFallback(db, uid);
+            return Response.json(
+              {
+                ok: true,
+                uid,
+                kinds: SYNC_BUNDLE_KINDS,
+                blobs,
+                serverTime: new Date().toISOString(),
+              },
+              { headers: corsHeaders }
+            );
+          }
+
+          if (url.pathname === "/api/account/sync/bundle" && req.method === "POST") {
+            const items = Array.isArray(body.blobs) ? body.blobs : [];
+            if (items.length === 0) {
+              return Response.json({ ok: false, error: "Thiếu danh sách blobs" }, { status: 400, headers: corsHeaders });
+            }
+            if (items.length > 20) {
+              return Response.json({ ok: false, error: "Quá nhiều blob trong 1 lần sync (max 20)" }, { status: 400, headers: corsHeaders });
+            }
+            const results: Array<{ kind: string; updated_at: string; firestoreMirrored: boolean }> = [];
+            for (const item of items) {
+              const kind = String(item?.kind || "");
+              if (!isAccountBlobKind(kind)) {
+                return Response.json({ ok: false, error: `kind không hợp lệ: ${kind}` }, { status: 400, headers: corsHeaders });
+              }
+              const payload = typeof item.payload === "string" ? item.payload : JSON.stringify(item.payload ?? {});
+              if (payload.length > 2_000_000) {
+                return Response.json({ ok: false, error: `payload ${kind} quá lớn (max 2MB)` }, { status: 413, headers: corsHeaders });
+              }
+              const saved = await upsertUserBlobWithMirror(db, uid, kind, payload, item.encrypted === true);
+              results.push({ kind, updated_at: saved.updated_at, firestoreMirrored: saved.firestoreMirrored });
+            }
+            appendUserAudit(db, {
+              firebase_uid: uid,
+              action: "cloud.sync.bundle",
+              detail: results.map((r) => `${r.kind}${r.firestoreMirrored ? "*" : ""}`).join(", "),
+            });
+            return Response.json(
+              {
+                ok: true,
+                results,
+                firestoreMirrored: results.some((r) => r.firestoreMirrored),
+              },
+              { headers: corsHeaders }
+            );
           }
 
           if (url.pathname === "/api/account/devices" && req.method === "GET") {

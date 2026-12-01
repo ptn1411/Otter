@@ -14,6 +14,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { validateSecureUrl } from "./license/payload-cipher";
+import { notifyDataChanged } from "./sync-hooks";
 
 export interface McpServerConfig {
   type?: "http" | "streamableHttp" | "sse" | "stdio";
@@ -178,6 +179,7 @@ export async function loadMcpConfig(): Promise<McpConfigFile> {
 export async function saveMcpConfig(config: McpConfigFile): Promise<void> {
   const targetPath = configFilePath || path.resolve("mcp_config.json");
   await fs.writeFile(targetPath, JSON.stringify(config, null, 2), "utf-8");
+  notifyDataChanged("config.mcp");
   await reloadExternalMcpServers();
 }
 

@@ -31,6 +31,7 @@ import {
   handleActivityRoutes,
   handleSkillsRoutes,
   handleBookmarksRoutes,
+  handleMemoryRoutes,
   handleOAuthRoutes,
   handleCustomCommandsRoutes,
   handlePlanDashboardRoutes,
@@ -52,6 +53,8 @@ import {
 } from "./phone-cloud";
 import { startScheduledTaskRunner } from "./scheduled-tasks";
 import { startTelemetryHeartbeat } from "./telemetry";
+import { agentDesktopBridge } from "./agent-desktop";
+import { stopCuaDriver } from "./cua";
 
 const cliArg = process.argv[2];
 
@@ -625,6 +628,9 @@ const server = Bun.serve<WsClientData>({
     const bookmarkRes = await handleBookmarksRoutes(req, url, db);
     if (bookmarkRes) return bookmarkRes;
 
+    const memoryRes = await handleMemoryRoutes(req, url, db);
+    if (memoryRes) return memoryRes;
+
     const cmdRes = await handleCustomCommandsRoutes(req, url, db);
     if (cmdRes) return cmdRes;
 
@@ -920,29 +926,47 @@ try {
   console.warn(`[!] Không thể tự khởi động MXH Task Worker: ${err.message}`);
 }
 
-import { startQuickTunnel } from "./tunnel";
+import { startTunnel, getConfiguredTunnelProvider } from "./tunnel";
 
 // Tunnel flags: GitHub default-on (--no-tunnel / NO_TUNNEL=true disables it).
 // Local spellings --tunnel / ENABLE_TUNNEL=true still accepted as explicit opt-in.
+// Provider: OTTER_TUNNEL_PROVIDER=cloudflare|tunnelvn (mặc định cloudflare).
 const tunnelExplicitlyOn = process.argv.includes("--tunnel") || process.env.ENABLE_TUNNEL === "true";
 const tunnelDisabled = process.argv.includes("--no-tunnel") || process.env.NO_TUNNEL === "true";
 const shouldStartTunnel = tunnelExplicitlyOn || !tunnelDisabled;
 if (shouldStartTunnel) {
   // Đảm bảo ~/.otter/auth.token luôn tồn tại để bảo vệ các API nhạy cảm khi mở Tunnel công khai
   ensureAuthToken();
-  console.log(`[*] Đang tự động kết nối Cloudflare Quick Tunnel (TryCloudflare)...`);
-  startQuickTunnel(PORT, (url) => {
-    broadcast({ type: "tunnel_ready", url });
+  const provider = getConfiguredTunnelProvider();
+  console.log(
+    provider === "tunnelvn"
+      ? `[*] Đang tự động kết nối TunnelVN (domain cố định *.tunnel.vn)...`
+      : `[*] Đang tự động kết nối Cloudflare Quick Tunnel (TryCloudflare)...`
+  );
+  startTunnel({
+    provider,
+    port: PORT,
+    onUrlReady: (url) => broadcast({ type: "tunnel_ready", url }),
   }).catch((err) => {
-    console.warn(`[!] Không thể khởi động Quick Tunnel: ${err.message}`);
+    console.warn(`[!] Không thể khởi động tunnel (${provider}): ${err.message}`);
   });
 }
 
 // Tự cập nhật daemon: dọn marker sau lần cập nhật trước + lịch kiểm tra
 // phiên bản mới (bản bắt buộc tự áp dụng; OTTER_AUTO_UPDATE=1 để tự áp dụng mọi bản).
-registerBeforeRestartHook(() => server.stop(true));
+registerBeforeRestartHook(() => {
+  server.stop(true);
+  void agentDesktopBridge.stop().catch(() => {});
+  void stopCuaDriver().catch(() => {});
+});
 cleanupAfterUpdate();
 startUpdateScheduler(handleMcpActivity);
+
+// Kích hoạt Auto-Sync Account Cloud (debounce đẩy nền + đồng bộ định kỳ khi đã đăng nhập Firebase)
+import { registerAutoSyncHook } from "./sync-hooks";
+import { scheduleAutoSync, startPeriodicAccountSync } from "./account-cloud";
+registerAutoSyncHook((kind) => scheduleAutoSync(kind));
+startPeriodicAccountSync();
 
 // Nạp sẵn Otter Page-Agent Core vào các tab Chrome CDP nếu cổng CDP đang mở (không cần Extension)
 void cdpBridge.isAvailable().then((ok) => {

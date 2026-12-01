@@ -6,7 +6,8 @@ import {
   getCuaHealth,
   ensureCuaDriver,
   stopCuaDriver,
-  executeCuaTool
+  executeCuaTool,
+  parseCuaCliToolList
 } from "../src/daemon/cua";
 import { updateSettings, getSettings } from "../src/daemon/settings";
 
@@ -80,5 +81,19 @@ describe("CUA Daemon Supervision & Self-Heal", () => {
     } finally {
       if (prevMode) updateSettings({ cuaPermissionMode: prevMode });
     }
+  });
+
+  it("throws when cua-driver refuses a tool call on stdout with exit code 1", async () => {
+    await expect(
+      executeCuaTool("launch_app", { app_name: "notepad" })
+    ).rejects.toThrow(/invalid_arguments/);
+  }, 15000);
+
+  it("parses plain-text cua-driver list-tools output", () => {
+    const parsed = parseCuaCliToolList("click: Click element\ntype_text: Type text\n");
+    expect(parsed).toEqual([
+      { name: "click", description: "Click element" },
+      { name: "type_text", description: "Type text" }
+    ]);
   });
 });

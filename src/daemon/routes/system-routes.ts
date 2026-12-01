@@ -8,7 +8,14 @@ import { getExternalToolsOpenApiPaths } from "../mcp-gateway";
 import { corsHeaders, jsonResponse, errorResponse } from "./common";
 import { getLicenseStatus } from "../license";
 import { setTelemetryUser, sendTelemetryHeartbeat, getTelemetryUser } from "../telemetry";
-import { getQuickTunnelStatus, startQuickTunnel, stopQuickTunnel, openTunnelInBrowser } from "../tunnel";
+import {
+  getQuickTunnelStatus,
+  startTunnel,
+  stopQuickTunnel,
+  openTunnelInBrowser,
+  type TunnelProvider,
+  type TunnelVnBackend,
+} from "../tunnel";
 import { matchDaemonRoute } from "./lcg-routes";
 import { getSettings, updateSettings } from "../settings";
 import { EMBEDDED_DASHBOARD_ASSETS } from "../dashboard-assets.generated";
@@ -98,13 +105,39 @@ export async function handleSystemRoutes(req: Request, url: URL, port: number): 
 
   if (matchDaemonRoute(url.pathname, "SYS_TUNNEL_START") && req.method === "POST") {
     try {
-      const publicUrl = await startQuickTunnel(port);
+      let body: any = {};
+      try {
+        body = await req.json();
+      } catch {}
+      const providerRaw = String(body.provider || body.engine || "").trim().toLowerCase();
+      const provider: TunnelProvider | undefined =
+        providerRaw === "tunnelvn" || providerRaw === "tvn"
+          ? "tunnelvn"
+          : providerRaw === "cloudflare" || providerRaw === "cf" || providerRaw === "quick"
+            ? "cloudflare"
+            : undefined;
+      const subdomain = body.subdomain ? String(body.subdomain) : undefined;
+      const backend = body.backend as TunnelVnBackend | undefined;
+      const region = body.region ? String(body.region) : undefined;
+      const publicUrl = await startTunnel({
+        provider,
+        port,
+        subdomain,
+        backend,
+        region,
+      });
+      const status = getQuickTunnelStatus();
       return jsonResponse({
         success: true,
-        message: "Quick Tunnel đã được kích hoạt thành công!",
+        message:
+          status.provider === "tunnelvn"
+            ? "TunnelVN (domain cố định) đã sẵn sàng!"
+            : "Cloudflare Quick Tunnel đã được kích hoạt thành công!",
+        provider: status.provider,
         url: publicUrl,
         mcpUrl: `${publicUrl}/mcp`,
-        sseUrl: `${publicUrl}/sse`
+        sseUrl: `${publicUrl}/sse`,
+        ...status,
       });
     } catch (err: any) {
       return errorResponse(err.message, 500);
@@ -113,7 +146,7 @@ export async function handleSystemRoutes(req: Request, url: URL, port: number): 
 
   if (matchDaemonRoute(url.pathname, "SYS_TUNNEL_STOP") && req.method === "POST") {
     stopQuickTunnel();
-    return jsonResponse({ success: true, message: "Đã dừng Quick Tunnel" });
+    return jsonResponse({ success: true, message: "Đã dừng tunnel công khai" });
   }
 
   if (url.pathname === "/api/system/tunnel/open" && req.method === "POST") {
