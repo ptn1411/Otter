@@ -25,7 +25,8 @@ class ScreenEncoder(
     private val screenDensity: Int,
     private val onMeta: (width: Int, height: Int, spsB64: String, ppsB64: String) -> Unit,
     private val onFrame: (ByteArray) -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val onProjectionExpired: () -> Unit = {}
 ) {
     companion object {
         private const val TAG = "ScreenEncoder"
@@ -84,17 +85,28 @@ class ScreenEncoder(
             val surface = c.createInputSurface()
             c.start()
             codec = c
-            virtualDisplay = projection.createVirtualDisplay(
-                "PhoneCloudDisplay", w, h, screenDensity,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null
-            )
+            val existingVd = virtualDisplay
+            if (existingVd != null) {
+                existingVd.resize(w, h, screenDensity)
+                existingVd.surface = surface
+            } else {
+                virtualDisplay = projection.createVirtualDisplay(
+                    "PhoneCloudDisplay", w, h, screenDensity,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null
+                )
+            }
             running = true
             thread = Thread({ drainLoop(w, h, gen) }, "pc-encoder").apply { start() }
             Log.i(TAG, "encoder started ${w}x${h}")
+        } catch (e: SecurityException) {
+            Log.e(TAG, "projection expired on start", e)
+            onError("encoder: ${e.message}")
+            stop(releaseDisplay = true)
+            onProjectionExpired()
         } catch (e: Exception) {
             Log.e(TAG, "start failed", e)
             onError("encoder: ${e.message}")
-            stop()
+            stop(releaseDisplay = false)
         }
     }
 
@@ -167,14 +179,17 @@ class ScreenEncoder(
         }
     }
 
-    fun stop() {
+    fun stop(releaseDisplay: Boolean = false) {
         running = false
         generation++
         try { codec?.stop() } catch (_: Exception) {}
         try { thread?.join(1500) } catch (_: Exception) {}
         thread = null
-        try { virtualDisplay?.release() } catch (_: Exception) {}
-        virtualDisplay = null
+        try { virtualDisplay?.surface = null } catch (_: Exception) {}
+        if (releaseDisplay) {
+            try { virtualDisplay?.release() } catch (_: Exception) {}
+            virtualDisplay = null
+        }
         try { codec?.release() } catch (_: Exception) {}
         codec = null
     }

@@ -78,8 +78,12 @@ class AgentService : Service() {
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         @Suppress("DEPRECATION")
         val resultData: Intent? = intent?.getParcelableExtra(EXTRA_RESULT_DATA)
-        if (resultCode != 0 && resultData != null && projection == null) {
+        if (resultCode != 0 && resultData != null) {
             try {
+                encoder?.stop(releaseDisplay = true)
+                encoder = null
+                try { projection?.stop() } catch (_: Exception) {}
+                projection = null
                 startForegroundWithType(capturing = true)
                 val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 projection = mpm.getMediaProjection(resultCode, resultData)
@@ -87,11 +91,13 @@ class AgentService : Service() {
                     override fun onStop() {
                         Log.i(TAG, "projection stopped by system")
                         streaming = false
-                        encoder?.stop()
+                        encoder?.stop(releaseDisplay = true)
+                        encoder = null
                         projection = null
                     }
                 }, null)
                 Log.i(TAG, "media projection ready")
+                if (streaming) startStreaming()
             } catch (e: Exception) {
                 Log.e(TAG, "getMediaProjection failed", e)
                 try { startForegroundWithType(capturing = false) } catch (_: Exception) {}
@@ -170,7 +176,7 @@ class AgentService : Service() {
         fps = nextF
         statusText = "Chất lượng ${qualityHeight}p / ${fps}fps"
         if (changed && streaming) {
-            encoder?.stop()
+            encoder?.stop(releaseDisplay = false)
             encoder?.start(qualityHeight, fps)
         }
     }
@@ -198,7 +204,17 @@ class AgentService : Service() {
                     socketClient?.emitMeta(w, h, sps, pps, screenW, screenH)
                 },
                 onFrame = { frame -> socketClient?.emitFrame(frame) },
-                onError = { msg -> socketClient?.emitMessage("encoder_error", org.json.JSONObject().put("msg", msg)) }
+                onError = { msg -> socketClient?.emitMessage("encoder_error", org.json.JSONObject().put("msg", msg)) },
+                onProjectionExpired = {
+                    streaming = false
+                    encoder = null
+                    try { projection?.stop() } catch (_: Exception) {}
+                    projection = null
+                    socketClient?.emitMessage("need_permission")
+                    val i = Intent(this@AgentService, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try { startActivity(i) } catch (_: Exception) {}
+                }
             )
         }
         encoder?.start(qualityHeight = qualityHeight, fps = fps)
@@ -213,12 +229,14 @@ class AgentService : Service() {
 
     private fun stopStreaming() {
         streaming = false
-        encoder?.stop()
+        encoder?.stop(releaseDisplay = false)
     }
 
     override fun onDestroy() {
         running = false
         stopStreaming()
+        encoder?.stop(releaseDisplay = true)
+        encoder = null
         socketClient?.disconnect()
         socketClient = null
         try { projection?.stop() } catch (_: Exception) {}
