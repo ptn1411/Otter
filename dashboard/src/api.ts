@@ -251,6 +251,151 @@ export interface ChromeProfileItem {
   directory: string;
 }
 
+export interface DetectedBrowserInfo {
+  id: string;
+  name: string;
+  path: string;
+  version: string | null;
+  isChrome137Plus: boolean;
+}
+
+export interface DisplayItem {
+  id: number;
+  label: string;
+  isPrimary: boolean;
+  workArea: { x: number; y: number; width: number; height: number };
+}
+
+export interface BrowserGroupItem {
+  id: string;
+  name: string;
+  color: string;
+  sortOrder: number;
+  createdAt: number;
+}
+
+export interface PublicBrowserProxy {
+  type: "none" | "http" | "https" | "socks5";
+  host: string;
+  port: number;
+  username: string;
+  hasPassword: boolean;
+  allowInsecureTls?: boolean;
+  summary: string;
+}
+
+export type VirtualDeviceOs = "windows" | "macos" | "linux" | "android";
+
+export interface VirtualDevicePresetItem {
+  id: string;
+  label: string;
+  shortLabel: string;
+  os: VirtualDeviceOs;
+  osLabel: string;
+  platform: string;
+  platformVersion: string;
+  architecture: "x86" | "arm";
+  bitness: "64";
+  mobile: boolean;
+  hardwareConcurrency: number;
+  deviceMemory: number;
+  screenWidth: number;
+  screenHeight: number;
+  devicePixelRatio: number;
+  webglVendor: string;
+  webglRenderer: string;
+  mediaAudioInputs: number;
+  mediaAudioOutputs: number;
+  mediaVideoInputs: number;
+}
+
+export interface BrowserEmulationItem {
+  timezoneMode: "auto_ip" | "custom";
+  timezone: string;
+  locale: string;
+  acceptLanguage: string;
+  userAgent: string;
+  platform: string;
+  webrtcMode: "default" | "disable_non_proxied_udp" | "disabled";
+  geolocationMode: "off" | "custom";
+  latitude?: number;
+  longitude?: number;
+  accuracy?: number;
+  deviceSpoofEnabled?: boolean;
+  devicePresetId?: string;
+  deviceLabel?: string;
+  deviceOs?: VirtualDeviceOs;
+  hardwareConcurrency?: number;
+  deviceMemory?: number;
+  screenWidth?: number;
+  screenHeight?: number;
+  devicePixelRatio?: number;
+  webglVendor?: string;
+  webglRenderer?: string;
+  canvasMode?: "noise" | "real";
+  webglMode?: "noise" | "real";
+  webglMetaMasked?: boolean;
+  audioMode?: "noise" | "real";
+  clientRectMode?: "noise" | "real";
+  mediaDevicesMasked?: boolean;
+  mediaAudioInputs?: number;
+  mediaAudioOutputs?: number;
+  mediaVideoInputs?: number;
+  noiseSeed?: number;
+}
+
+export interface ManagedBrowserProfile {
+  id: string;
+  name: string;
+  groupId: string | null;
+  notes: string;
+  startupUrl: string;
+  browserPath: string;
+  proxy: PublicBrowserProxy;
+  emulation: BrowserEmulationItem;
+  extensionIds: string[];
+  useDefaultExtensions: boolean;
+  lastOpenedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RunningBrowserItem {
+  profileId: string;
+  profileName: string;
+  pid: number;
+  debugPort: number;
+  wsEndpoint: string | null;
+  localProxyPort: number | null;
+  startedAt: string;
+  cdpConnected: boolean;
+  loadedExtensions: number;
+  extensionWarning?: string;
+  browserPath: string;
+}
+
+export interface BrowserExtensionItem {
+  id: string;
+  name: string;
+  version: string;
+  manifestVersion: number;
+  description: string;
+  path: string;
+  enabledByDefault: boolean;
+  createdAt: number;
+}
+
+export interface ProxyCheckResult {
+  ok: boolean;
+  latencyMs: number;
+  ip?: string;
+  country?: string;
+  countryCode?: string;
+  city?: string;
+  timezone?: string;
+  error?: string;
+}
+
 export interface GpmStatusInfo {
   gpmLogin: boolean;
   gpmAutomate: boolean;

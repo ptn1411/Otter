@@ -19,6 +19,11 @@ export { registerCustomCommandTools } from "./custom-commands";
 export { registerMultiAgentTools } from "./multi-agent";
 export { registerFleetTools } from "./fleet-tools";
 export { registerChromeTools } from "./chrome-tools";
+export {
+  registerBrowserManagerTools,
+  executeBrowserManagerTool,
+  BROWSER_MANAGER_TOOL_DEFS,
+} from "./browser-manager-tools";
 export { registerPageLoopTools } from "./page-loop-tools";
 export { registerMotionTools } from "./motion-tools";
 export { registerFbEngageTools } from "./fb-engage-tools";

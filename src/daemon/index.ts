@@ -38,6 +38,7 @@ import {
   handleFleetRoutes,
   handleAccountRoutes,
   handleChromeRoutes,
+  handleBrowserManagerRoutes,
   handlePageLoopRoutes,
   handleScheduledTasksRoutes,
   handlePhoneCloudRoutes,
@@ -55,6 +56,7 @@ import { startScheduledTaskRunner } from "./scheduled-tasks";
 import { startTelemetryHeartbeat } from "./telemetry";
 import { agentDesktopBridge } from "./agent-desktop";
 import { stopCuaDriver } from "./cua";
+import { browserProfileLauncher } from "./browser-manager";
 
 const cliArg = process.argv[2];
 
@@ -646,6 +648,9 @@ const server = Bun.serve<WsClientData>({
     const chromeRes = await handleChromeRoutes(req, url);
     if (chromeRes) return chromeRes;
 
+    const browserMgrRes = await handleBrowserManagerRoutes(req, url, handleMcpActivity);
+    if (browserMgrRes) return browserMgrRes;
+
     const pageLoopRes = await handlePageLoopRoutes(req, url, db);
     if (pageLoopRes) return pageLoopRes;
 
@@ -958,6 +963,7 @@ registerBeforeRestartHook(() => {
   server.stop(true);
   void agentDesktopBridge.stop().catch(() => {});
   void stopCuaDriver().catch(() => {});
+  void browserProfileLauncher.dispose().catch(() => {});
 });
 cleanupAfterUpdate();
 startUpdateScheduler(handleMcpActivity);

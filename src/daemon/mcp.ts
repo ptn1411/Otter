@@ -28,6 +28,7 @@ import {
   registerMultiAgentTools,
   registerFleetTools,
   registerChromeTools,
+  registerBrowserManagerTools,
   registerPageLoopTools,
   registerMotionTools,
   registerFbEngageTools,
@@ -163,6 +164,7 @@ export function createMcpServer(
   // 14. Chrome theo profile — mở đúng profile Chrome trên máy này
   setGroup("browser");
   registerChromeTools(mcp, onActivity);
+  registerBrowserManagerTools(mcp, onActivity);
   setGroup("agents");
   registerPageLoopTools(mcp, onActivity);
 

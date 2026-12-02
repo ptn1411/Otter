@@ -15,6 +15,7 @@ export { handlePlanDashboardRoutes } from "./plan-dashboard-routes";
 export { handleFleetRoutes } from "./fleet-routes";
 export { handleAccountRoutes } from "./account-routes";
 export { handleChromeRoutes } from "./chrome-routes";
+export { handleBrowserManagerRoutes } from "./browser-manager-routes";
 export { handlePageLoopRoutes } from "./page-loop-routes";
 export { handleScheduledTasksRoutes } from "./scheduled-tasks-routes";
 export { handlePhoneCloudRoutes } from "./phone-cloud-routes";

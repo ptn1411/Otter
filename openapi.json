@@ -2770,6 +2770,308 @@
           }
         }
       }
+    },
+    "/api/activity/v1/browser-manager/browsers": {
+      "get": {
+        "operationId": "browser_mgr_detect_browsers",
+        "summary": "Dò danh sách trình duyệt Chromium đã cài đặt trên máy",
+        "responses": {
+          "200": {
+            "description": "Danh sách trình duyệt phát hiện được",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/displays": {
+      "get": {
+        "operationId": "browser_mgr_list_displays",
+        "summary": "Lấy danh sách màn hình & vùng làm việc khả dụng",
+        "responses": {
+          "200": {
+            "description": "Danh sách màn hình",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/devices": {
+      "get": {
+        "operationId": "browser_mgr_devices_list",
+        "summary": "Liệt kê danh sách Thiết bị ảo (Windows, macOS, Linux, Android)",
+        "parameters": [
+          { "name": "os", "in": "query", "schema": { "type": "string", "enum": ["windows", "macos", "linux", "android"] } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách thiết bị ảo",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/devices/random": {
+      "post": {
+        "operationId": "browser_mgr_devices_random",
+        "summary": "Chọn ngẫu nhiên một Thiết bị ảo chưa trùng với các profile hiện có",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "os": { "type": "string", "enum": ["windows", "macos", "linux", "android"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Thiết bị ảo & cấu hình emulation đã chọn",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/proxy/check": {
+      "post": {
+        "operationId": "browser_mgr_proxy_check",
+        "summary": "Kiểm tra kết nối, IP, quốc gia và múi giờ của Proxy HTTP/HTTPS/SOCKS5",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "proxy": { "type": "string" },
+                  "raw": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Kết quả kiểm tra proxy",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/groups": {
+      "get": {
+        "operationId": "browser_mgr_groups_list",
+        "summary": "Liệt kê các nhóm Browser Profile",
+        "responses": {
+          "200": { "description": "Danh sách nhóm", "content": { "application/json": { "schema": { "type": "object" } } } }
+        }
+      },
+      "post": {
+        "operationId": "browser_mgr_groups_create",
+        "summary": "Tạo nhóm Browser Profile mới",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "name": { "type": "string" }, "color": { "type": "string" } },
+                "required": ["name"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Nhóm vừa tạo", "content": { "application/json": { "schema": { "type": "object" } } } }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/profiles": {
+      "get": {
+        "operationId": "browser_mgr_profiles_list",
+        "summary": "Liệt kê Browser Profiles cô lập",
+        "parameters": [
+          { "name": "groupId", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Danh sách profiles", "content": { "application/json": { "schema": { "type": "object" } } } }
+        }
+      },
+      "post": {
+        "operationId": "browser_mgr_profiles_create",
+        "summary": "Tạo mới một Browser Profile cô lập",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "groupId": { "type": "string" },
+                  "startupUrl": { "type": "string" },
+                  "browserPath": { "type": "string" },
+                  "proxy": { "type": "object" },
+                  "emulation": { "type": "object" }
+                },
+                "required": ["name"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Profile vừa tạo", "content": { "application/json": { "schema": { "type": "object" } } } }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/running": {
+      "get": {
+        "operationId": "browser_mgr_running",
+        "summary": "Xem danh sách Browser Profiles đang chạy kèm cổng CDP và Proxy Bridge",
+        "responses": {
+          "200": { "description": "Danh sách phiên đang chạy", "content": { "application/json": { "schema": { "type": "object" } } } }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/start": {
+      "post": {
+        "operationId": "browser_mgr_start",
+        "summary": "Khởi chạy một hoặc nhiều Browser Profile với CDP cổng riêng",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "profileId": { "type": "string" },
+                  "profileIds": { "type": "array", "items": { "type": "string" } },
+                  "autoArrange": { "type": "boolean" },
+                  "displayId": { "type": "integer" },
+                  "mode": { "type": "string", "enum": ["auto", "grid", "cascade"] },
+                  "setAsActiveTarget": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Thông tin tiến trình trình duyệt đã mở", "content": { "application/json": { "schema": { "type": "object" } } } }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/stop": {
+      "post": {
+        "operationId": "browser_mgr_stop",
+        "summary": "Đóng một, nhiều hoặc tất cả Browser Profiles đang chạy",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "profileId": { "type": "string" },
+                  "profileIds": { "type": "array", "items": { "type": "string" } },
+                  "all": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Kết quả đóng", "content": { "application/json": { "schema": { "type": "object" } } } }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/focus": {
+      "post": {
+        "operationId": "browser_mgr_focus",
+        "summary": "Đưa cửa sổ Browser Profile đang chạy lên trên cùng và chọn làm CDP đích AI",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "profileId": { "type": "string" },
+                  "setAsActiveTarget": { "type": "boolean" }
+                },
+                "required": ["profileId"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Kết quả focus", "content": { "application/json": { "schema": { "type": "object" } } } }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/arrange": {
+      "post": {
+        "operationId": "browser_mgr_arrange",
+        "summary": "Sắp xếp các cửa sổ trình duyệt đang chạy theo lưới hoặc bậc thang",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mode": { "type": "string", "enum": ["auto", "grid", "cascade"] },
+                  "cols": { "type": "integer" },
+                  "rows": { "type": "integer" },
+                  "gap": { "type": "integer" },
+                  "padding": { "type": "integer" },
+                  "displayId": { "type": "integer" },
+                  "profileIds": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Kết quả sắp xếp", "content": { "application/json": { "schema": { "type": "object" } } } }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/extensions": {
+      "get": {
+        "operationId": "browser_mgr_extensions_list",
+        "summary": "Liệt kê danh sách Chrome Extensions đã quản lý",
+        "responses": {
+          "200": { "description": "Danh sách extensions", "content": { "application/json": { "schema": { "type": "object" } } } }
+        }
+      }
+    },
+    "/api/activity/v1/browser-manager/extensions/import": {
+      "post": {
+        "operationId": "browser_mgr_extensions_import",
+        "summary": "Nạp Chrome Extension từ thư mục hoặc file ZIP",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "path": { "type": "string" },
+                  "kind": { "type": "string", "enum": ["folder", "zip"] },
+                  "enabledByDefault": { "type": "boolean" }
+                },
+                "required": ["path"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Thông tin extension đã nạp", "content": { "application/json": { "schema": { "type": "object" } } } }
+        }
+      }
     }
   }
 }

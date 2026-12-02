@@ -733,6 +733,45 @@ export function initDatabase(dbPath: string = getDefaultDatabasePath()): Databas
       value TEXT NOT NULL,
       updated_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS browser_groups (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      color TEXT NOT NULL DEFAULT '#10b981',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS browser_profiles (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      group_id TEXT,
+      notes TEXT NOT NULL DEFAULT '',
+      startup_url TEXT NOT NULL DEFAULT '',
+      browser_path TEXT NOT NULL DEFAULT '',
+      proxy_json TEXT NOT NULL DEFAULT '{}',
+      emulation_json TEXT NOT NULL DEFAULT '{}',
+      extension_ids_json TEXT NOT NULL DEFAULT '[]',
+      use_default_extensions INTEGER NOT NULL DEFAULT 1,
+      last_opened_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY (group_id) REFERENCES browser_groups(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_browser_profiles_group_id ON browser_profiles(group_id);
+    CREATE INDEX IF NOT EXISTS idx_browser_profiles_updated_at ON browser_profiles(updated_at);
+
+    CREATE TABLE IF NOT EXISTS browser_extensions (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      version TEXT NOT NULL DEFAULT '1.0.0',
+      manifest_version INTEGER NOT NULL DEFAULT 3,
+      description TEXT NOT NULL DEFAULT '',
+      path TEXT NOT NULL UNIQUE,
+      enabled_by_default INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
   `);
 
   ensureColumn(db, "bookmarks", "deleted_at", "INTEGER");

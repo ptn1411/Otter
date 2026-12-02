@@ -57,6 +57,7 @@ import {
   controlAntigravity
 } from "../tools/antigravity-cdp-tools";
 import { executePhoneTool, PHONE_TOOL_DEFS } from "../tools/phone-tools";
+import { executeBrowserManagerTool, BROWSER_MANAGER_TOOL_DEFS } from "../tools/browser-manager-tools";
 import {
   getToolGroupsState,
   setToolGroupsEnabled,
@@ -464,6 +465,15 @@ export async function handleMcpRoutes(req: Request, url: URL, handleMcpActivity:
       if (toolName.startsWith("phone_")) {
         try {
           const res = await executePhoneTool(toolName, body.arguments || body.args || body, handleMcpActivity);
+          return jsonResponse(typeof res === "object" && res !== null ? res : { ok: true, result: res });
+        } catch (err: any) {
+          return errorResponse(err.message, 400);
+        }
+      }
+
+      if (toolName.startsWith("browser_mgr_")) {
+        try {
+          const res = await executeBrowserManagerTool(toolName, body.arguments || body.args || body, handleMcpActivity);
           return jsonResponse(typeof res === "object" && res !== null ? res : { ok: true, result: res });
         } catch (err: any) {
           return errorResponse(err.message, 400);
@@ -977,6 +987,12 @@ export async function handleMcpRoutes(req: Request, url: URL, handleMcpActivity:
           description: "Liệt kê các skill hay dùng & link repo đã đồng bộ kèm trạng thái đã cài hay chưa."
         },
         ...PHONE_TOOL_DEFS.map((t) => ({
+          name: t.name,
+          qualifiedName: `otter_core_${t.name}`,
+          title: t.title,
+          description: t.description,
+        })),
+        ...BROWSER_MANAGER_TOOL_DEFS.map((t) => ({
           name: t.name,
           qualifiedName: `otter_core_${t.name}`,
           title: t.title,
