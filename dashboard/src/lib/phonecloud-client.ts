@@ -26,6 +26,7 @@ export interface PhoneUiNode {
   enabled?: boolean;
   checked?: boolean;
   focused?: boolean;
+  password?: boolean;
 }
 
 export interface PhoneClientEvent {
@@ -538,6 +539,9 @@ export class PhoneCloudBrowserClient {
   power(): void {
     this.sendCmd("power");
   }
+  wakeScreen(): void {
+    this.sendCmd("wakeScreen");
+  }
   setText(text: string): void {
     this.sendCmd("setTextEvent", { text });
   }
@@ -573,8 +577,8 @@ export class PhoneCloudBrowserClient {
     const dw = this.deviceWidth || this.canvas.width || 1;
     const dh = this.deviceHeight || this.canvas.height || 1;
     return {
-      x: Math.round(((e.clientX - r.left) / w) * dw),
-      y: Math.round(((e.clientY - r.top) / h) * dh),
+      x: Math.max(0, Math.min(dw - 1, Math.round(((e.clientX - r.left) / w) * dw))),
+      y: Math.max(0, Math.min(dh - 1, Math.round(((e.clientY - r.top) / h) * dh))),
     };
   }
 

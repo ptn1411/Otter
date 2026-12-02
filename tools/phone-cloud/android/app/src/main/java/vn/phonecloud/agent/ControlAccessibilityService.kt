@@ -2,12 +2,16 @@ package vn.phonecloud.agent
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.DisplayMetrics
 import android.util.Log
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
@@ -56,13 +60,36 @@ class ControlAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun screenBounds(): Pair<Int, Int> {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val b = wm.maximumWindowMetrics.bounds
+            (b.width().coerceAtLeast(1) - 1) to (b.height().coerceAtLeast(1) - 1)
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(dm)
+            (dm.widthPixels.coerceAtLeast(1) - 1) to (dm.heightPixels.coerceAtLeast(1) - 1)
+        }
+    }
+
+    private fun clamp(x: Int, y: Int): Pair<Float, Float> {
+        val (maxX, maxY) = screenBounds()
+        return x.coerceIn(0, maxX).toFloat() to y.coerceIn(0, maxY).toFloat()
+    }
+
     private fun beginStroke(x: Int, y: Int) {
-        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        val next = GestureDescription.StrokeDescription(path, 0, STEP_MS, true)
-        stroke = next
-        lx = x.toFloat()
-        ly = y.toFloat()
-        dispatchGesture(GestureDescription.Builder().addStroke(next).build(), null, null)
+        val (cx, cy) = clamp(x, y)
+        try {
+            val path = Path().apply { moveTo(cx, cy) }
+            val next = GestureDescription.StrokeDescription(path, 0, STEP_MS, true)
+            stroke = next
+            lx = cx
+            ly = cy
+            dispatchGesture(GestureDescription.Builder().addStroke(next).build(), null, null)
+        } catch (e: Exception) {
+            Log.w(TAG, "beginStroke failed", e)
+            stroke = null
+        }
     }
 
     private fun extendStroke(x: Int, y: Int, cont: Boolean) {
@@ -71,17 +98,22 @@ class ControlAccessibilityService : AccessibilityService() {
             if (cont) beginStroke(x, y) else tap(x, y)
             return
         }
+        val (maxX, maxY) = screenBounds()
+        val sx = lx.coerceIn(0f, maxX.toFloat())
+        val sy = ly.coerceIn(0f, maxY.toFloat())
+        var nx = x.coerceIn(0, maxX).toFloat()
+        val ny = y.coerceIn(0, maxY).toFloat()
+        if (nx == sx && ny == sy) {
+            nx = if (sx + 0.4f <= maxX.toFloat()) sx + 0.4f else (sx - 0.4f).coerceAtLeast(0f)
+        }
         val path = Path()
-        path.moveTo(lx, ly)
-        var nx = x.toFloat()
-        val ny = y.toFloat()
-        if (nx == lx && ny == ly) nx += 0.4f
+        path.moveTo(sx, sy)
         path.lineTo(nx, ny)
         try {
             val next = prev.continueStroke(path, 0, if (cont) STEP_MS else 30L, cont)
             stroke = if (cont) next else null
-            lx = x.toFloat()
-            ly = y.toFloat()
+            lx = nx
+            ly = ny
             dispatchGesture(GestureDescription.Builder().addStroke(next).build(), null, null)
         } catch (e: Exception) {
             Log.w(TAG, "continueStroke failed", e)
@@ -91,22 +123,35 @@ class ControlAccessibilityService : AccessibilityService() {
     }
 
     fun tap(x: Int, y: Int): Boolean {
-        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
-            .build()
-        return dispatchGesture(gesture, null, null)
+        val (cx, cy) = clamp(x, y)
+        return try {
+            val path = Path().apply { moveTo(cx, cy) }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+                .build()
+            dispatchGesture(gesture, null, null)
+        } catch (e: Exception) {
+            Log.w(TAG, "tap failed", e)
+            false
+        }
     }
 
     fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean {
-        val path = Path().apply {
-            moveTo(x1.toFloat(), y1.toFloat())
-            lineTo(x2.toFloat(), y2.toFloat())
+        val (cx1, cy1) = clamp(x1, y1)
+        val (cx2, cy2) = clamp(x2, y2)
+        return try {
+            val path = Path().apply {
+                moveTo(cx1, cy1)
+                lineTo(cx2, cy2)
+            }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(50, 5000)))
+                .build()
+            dispatchGesture(gesture, null, null)
+        } catch (e: Exception) {
+            Log.w(TAG, "swipe failed", e)
+            false
         }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(50, 5000)))
-            .build()
-        return dispatchGesture(gesture, null, null)
     }
 
     /** Cuộn dọc tại điểm (x,y): deltaY dương = cuộn xuống (vuốt lên). */

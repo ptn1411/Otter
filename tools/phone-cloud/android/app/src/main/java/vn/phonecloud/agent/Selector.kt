@@ -38,7 +38,7 @@ object Selector {
     }
 
     private fun attrOf(node: AccessibilityNodeInfo, attr: String): String? = when (attr) {
-        "text" -> node.text?.toString()
+        "text" -> if (node.isPassword) "[PROTECTED]" else node.text?.toString()
         "content-desc" -> node.contentDescription?.toString()
         "resource-id" -> node.viewIdResourceName
         "class" -> node.className?.toString()
@@ -83,7 +83,7 @@ object Selector {
         val r = Rect()
         node.getBoundsInScreen(r)
         return mapOf(
-            "text" to (node.text?.toString() ?: ""),
+            "text" to if (node.isPassword) "[PROTECTED]" else (node.text?.toString() ?: ""),
             "contentDesc" to (node.contentDescription?.toString() ?: ""),
             "resourceId" to (node.viewIdResourceName ?: ""),
             "className" to (node.className?.toString() ?: ""),
@@ -91,7 +91,8 @@ object Selector {
             "clickable" to node.isClickable,
             "enabled" to node.isEnabled,
             "checked" to node.isChecked,
-            "focused" to node.isFocused
+            "focused" to node.isFocused,
+            "password" to node.isPassword
         )
     }
 }

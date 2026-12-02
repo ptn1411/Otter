@@ -33,7 +33,8 @@ class SocketClient(
     private val onStream: (Boolean) -> Unit,
     private val onKeyFrameRequest: () -> Unit,
     private val onStatus: (String) -> Unit,
-    private val onSettings: (quality: Int, fps: Int) -> Unit
+    private val onSettings: (quality: Int, fps: Int) -> Unit,
+    private val onWake: () -> Unit = {}
 ) {
     companion object { private const val TAG = "SocketClient" }
 
@@ -182,6 +183,7 @@ class SocketClient(
                 "clipboard" -> handleClipboard(cmd, taskId)
                 "screenshot" -> handleScreenshot(taskId)
                 "power" -> a11y?.globalAction("POWER")
+                "wakeScreen", "onScreenEvent" -> onWake()
                 "onSyncIFrame" -> onKeyFrameRequest()
                 "timeSync" -> reply(taskId, true, JSONObject().put("time", System.currentTimeMillis()))
                 "toastEvent" -> { /* bỏ qua: không hiển thị toast từ xa */ }

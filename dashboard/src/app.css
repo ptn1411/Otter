@@ -93,6 +93,14 @@ a {
   touch-action: none;
 }
 
+.dash-phone-frame {
+  position: relative;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  max-width: 100%;
+}
+
 .dash-phone-canvas {
   background: #000;
   border-radius: 14px;
@@ -102,12 +110,36 @@ a {
   outline: none;
   touch-action: none;
   user-select: none;
-  cursor: crosshair;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 2 L4 19 L8.5 14.8 L11.8 21 L14.3 19.7 L11 13.6 L17.5 13.6 Z' fill='%23ffffff' stroke='%23000000' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 4 2, default;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
 }
 
 .dash-phone-canvas.is-landscape {
   max-height: 48vh;
+}
+
+.dash-phone-ripple {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: rgba(56, 189, 248, 0.38);
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0.45);
+  animation: dash-phone-ripple 0.35s ease-out forwards;
+}
+
+@keyframes dash-phone-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.45);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.65);
+    opacity: 0;
+  }
 }
 
 .dash-phone-log {

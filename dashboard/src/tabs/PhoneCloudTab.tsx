@@ -89,11 +89,19 @@ export default function PhoneCloudTab({ health, tunnel, busy, act }: Props) {
   const [macroScript, setMacroScript] = useState(DEFAULT_SCRIPT);
   const [macroRunning, setMacroRunning] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
+  const [ripple, setRipple] = useState<{ x: number; y: number; id: number } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageWrapRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<PhoneCloudBrowserClient | null>(null);
   const stopMacroRef = useRef(false);
+  const rippleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (rippleTimerRef.current) clearTimeout(rippleTimerRef.current);
+    };
+  }, []);
 
   const appendLog = useCallback((line: string) => {
     const t = new Date().toLocaleTimeString("vi-VN");
@@ -591,12 +599,30 @@ export default function PhoneCloudTab({ health, tunnel, busy, act }: Props) {
               </Text>
 
               <div ref={stageWrapRef} className="dash-phone-stage">
-                <canvas
-                  ref={canvasRef}
-                  width={360}
-                  height={640}
-                  className={landscapeView ? "dash-phone-canvas is-landscape" : "dash-phone-canvas"}
-                />
+                <div className="dash-phone-frame">
+                  <canvas
+                    ref={canvasRef}
+                    width={360}
+                    height={640}
+                    className={landscapeView ? "dash-phone-canvas is-landscape" : "dash-phone-canvas"}
+                    onPointerDown={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      const id = Date.now();
+                      setRipple({ x: e.clientX - r.left, y: e.clientY - r.top, id });
+                      if (rippleTimerRef.current) clearTimeout(rippleTimerRef.current);
+                      rippleTimerRef.current = setTimeout(() => {
+                        setRipple((cur) => (cur?.id === id ? null : cur));
+                      }, 350);
+                    }}
+                  />
+                  {ripple && (
+                    <span
+                      key={ripple.id}
+                      className="dash-phone-ripple"
+                      style={{ left: ripple.x, top: ripple.y }}
+                    />
+                  )}
+                </div>
               </div>
 
               {/* Hàng phím cứng Android */}
@@ -605,6 +631,8 @@ export default function PhoneCloudTab({ health, tunnel, busy, act }: Props) {
                 <Button label="⬤ Home" size="sm" variant="secondary" onClick={() => clientRef.current?.key("HOME")} />
                 <Button label="▦ Recent" size="sm" variant="secondary" onClick={() => clientRef.current?.key("RECENTS")} />
                 <Button label="🔔 Notif" size="sm" variant="secondary" onClick={() => clientRef.current?.key("NOTIFICATIONS")} />
+                <Button label="💡 Sáng MH" size="sm" variant="secondary" onClick={() => clientRef.current?.wakeScreen()} />
+                <Button label="🔒 Khóa" size="sm" variant="secondary" onClick={() => clientRef.current?.key("LOCK")} />
                 <Button label="⏻ Power" size="sm" variant="secondary" onClick={() => clientRef.current?.power()} />
                 <Button label="↻ Keyframe" size="sm" variant="ghost" onClick={() => clientRef.current?.requestKeyFrame()} />
               </HStack>

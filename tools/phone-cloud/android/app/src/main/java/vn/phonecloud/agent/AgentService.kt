@@ -120,7 +120,8 @@ class AgentService : Service() {
                     onStream = { on -> if (on) startStreaming() else stopStreaming() },
                     onKeyFrameRequest = { encoder?.requestKeyFrame() },
                     onStatus = { s -> statusText = s; Log.i(TAG, s) },
-                    onSettings = { q, f -> applyQuality(q, f) }
+                    onSettings = { q, f -> applyQuality(q, f) },
+                    onWake = { wakeUpScreen() }
                 ).also { it.connect() }
             }
         }
@@ -181,8 +182,26 @@ class AgentService : Service() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun wakeUpScreen() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (!pm.isInteractive) {
+                val screenLock = pm.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                    "PhoneCloud:wakeScreen"
+                )
+                screenLock.acquire(3000L)
+                screenLock.release()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "wakeUpScreen failed", e)
+        }
+    }
+
     private fun startStreaming() {
         streaming = true
+        wakeUpScreen()
         val proj = projection
         if (proj == null) {
             Log.w(TAG, "stream requested but no projection permission")
